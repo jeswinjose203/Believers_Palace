@@ -21,6 +21,8 @@ class CalendarScreen extends ConsumerStatefulWidget {
  
 class _CalendarScreenState extends ConsumerState<CalendarScreen>
     with SingleTickerProviderStateMixin {
+  static const _calendarPurple = Color(0xFF64136D);
+  static const _eventGreen = Color(0xFF35A853);
   late TabController _tabs;
   String _search = '';
   List<CalendarTask> _tasks = [];
@@ -487,17 +489,26 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
  
   Widget _buildCalendarTab() {
     final ui = ref.watch(calendarProvider);
-    final weekStart = ui.preferences?.weekStartsOn == 'sunday'
-        ? StartingDayOfWeek.sunday
-        : StartingDayOfWeek.monday;
+    final colors = Theme.of(context).colorScheme.copyWith(
+      primary: _calendarPurple,
+      onPrimary: Colors.white,
+      primaryContainer: _calendarPurple.withValues(alpha: .14),
+    );
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Row(
             children: [
               Expanded(
                 child: SegmentedButton<CalendarViewMode>(
+                  style: SegmentedButton.styleFrom(
+                    backgroundColor: colors.surfaceContainerHighest.withValues(alpha: .55),
+                    foregroundColor: colors.primary,
+                    selectedForegroundColor: colors.onPrimary,
+                    selectedBackgroundColor: colors.primary,
+                    textStyle: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   segments: [
                     ButtonSegment(value: CalendarViewMode.month, label: Text(context.tr('Month'))),
                     ButtonSegment(value: CalendarViewMode.week, label: Text(context.tr('Week'))),
@@ -510,27 +521,97 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
                   },
                 ),
               ),
-              IconButton(icon: const Icon(Icons.add), onPressed: _addEvent),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 52,
+                height: 52,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                  ),
+                  onPressed: _addEvent,
+                  child: const Icon(Icons.add, size: 28),
+                ),
+              ),
             ],
           ),
         ),
         if (ui.viewMode == CalendarViewMode.month)
-          TableCalendar(
-            locale: context.dateLocale,
-            availableCalendarFormats: {
-              CalendarFormat.month: context.tr('Month'),
-            },
-            firstDay: DateTime.utc(2020),
-            lastDay: DateTime.utc(2035, 12, 31),
-            focusedDay: ui.focusedDay,
-            selectedDayPredicate: (d) => isSameDay(d, ui.selectedDay),
-            startingDayOfWeek: weekStart,
-            eventLoader: (day) => _itemsForDay(day),
-            onDaySelected: (sel, focus) {
-              ref.read(calendarProvider.notifier).selectDay(sel);
-              _showDaySheet(sel);
-            },
-            calendarStyle: const CalendarStyle(markersMaxCount: 3),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Card(
+              color: colors.surface,
+              elevation: 1,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 64,
+                      child: Row(
+                        children: [
+                          IconButton(
+                            onPressed: () => ref.read(calendarProvider.notifier).focusMonth(
+                              DateTime(ui.focusedDay.year, ui.focusedDay.month - 1, 1),
+                            ),
+                            icon: Icon(Icons.chevron_left, color: colors.primary, size: 30),
+                          ),
+                          Expanded(
+                            child: Text(
+                              DateFormat.yMMMM(context.dateLocale).format(ui.focusedDay),
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                color: colors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => ref.read(calendarProvider.notifier).focusMonth(
+                              DateTime(ui.focusedDay.year, ui.focusedDay.month + 1, 1),
+                            ),
+                            icon: Icon(Icons.chevron_right, color: colors.primary, size: 30),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TableCalendar(
+                      locale: context.dateLocale,
+                      headerVisible: false,
+                      daysOfWeekHeight: 38,
+                      rowHeight: 52,
+                      firstDay: DateTime.utc(2020),
+                      lastDay: DateTime.utc(2035, 12, 31),
+                      focusedDay: ui.focusedDay,
+                      selectedDayPredicate: (d) => isSameDay(d, ui.selectedDay),
+                      startingDayOfWeek: StartingDayOfWeek.monday,
+                      eventLoader: (day) => _itemsForDay(day),
+                      onPageChanged: (focus) => ref.read(calendarProvider.notifier).focusMonth(focus),
+                      onDaySelected: (sel, focus) => ref.read(calendarProvider.notifier).selectDay(sel),
+                      calendarBuilders: CalendarBuilders(
+                        defaultBuilder: (context, day, focusedDay) => _eventDayCell(day),
+                        selectedBuilder: (context, day, focusedDay) => _eventDayCell(day, selected: true),
+                        todayBuilder: (context, day, focusedDay) => _eventDayCell(day, today: true),
+                      ),
+                      daysOfWeekStyle: DaysOfWeekStyle(
+                        weekdayStyle: TextStyle(color: colors.onSurfaceVariant, fontWeight: FontWeight.w600),
+                        weekendStyle: TextStyle(color: colors.onSurfaceVariant, fontWeight: FontWeight.w600),
+                      ),
+                      calendarStyle: CalendarStyle(
+                        outsideDaysVisible: false,
+                        markersMaxCount: 0,
+                        selectedDecoration: const BoxDecoration(color: _calendarPurple, shape: BoxShape.circle),
+                        todayDecoration: BoxDecoration(color: _calendarPurple.withValues(alpha: .16), shape: BoxShape.circle),
+                        selectedTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                        todayTextStyle: const TextStyle(color: _calendarPurple, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         if (ui.viewMode == CalendarViewMode.week) _buildWeekStrip(ui),
         if (ui.viewMode == CalendarViewMode.day) _buildDayNavigator(ui),
@@ -541,6 +622,31 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget? _eventDayCell(DateTime day, {bool selected = false, bool today = false}) {
+    final hasEvent = _itemsForDay(day).isNotEmpty;
+    if (!hasEvent && !selected && !today) return null;
+    final highlighted = hasEvent || selected || today;
+    return Center(
+      child: Container(
+        width: 38,
+        height: 38,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? _calendarPurple : (today && !hasEvent ? _calendarPurple.withValues(alpha: .14) : Colors.transparent),
+          shape: BoxShape.circle,
+          border: hasEvent ? Border.all(color: _eventGreen, width: 2) : null,
+        ),
+        child: Text(
+          '${day.day}',
+          style: TextStyle(
+            color: selected ? Colors.white : (highlighted ? _calendarPurple : null),
+            fontWeight: highlighted ? FontWeight.w700 : FontWeight.normal,
+          ),
+        ),
+      ),
     );
   }
  
@@ -694,10 +800,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
   }
  
   Widget _scheduleTile(ScheduleItem i) {
-    Color? accent;
-    if (i.color != null) {
-      accent = _parseColor(i.color!);
-    }
     final subtitle = switch (i.kind) {
       'booking' => context.tr('Hall booking • {0}', [context.tr(i.status ?? '')]),
       'church_event' => context.tr('Church event'),
@@ -720,9 +822,13 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
       );
     }
     return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: accent ?? Theme.of(context).colorScheme.primaryContainer,
-        child: Icon(_iconFor(i.kind), size: 18),
+      leading: Container(
+        width: 14,
+        height: 14,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: _eventGreen,
+        ),
       ),
       title: Text(i.title ?? context.tr('Untitled')),
       subtitle: Text(subtitle),
@@ -734,23 +840,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
         _ => null,
       },
     );
-  }
- 
-  IconData _iconFor(String kind) => switch (kind) {
-        'booking' => Icons.meeting_room,
-        'church_event' => Icons.church,
-        'holiday' => Icons.celebration,
-        'task' => Icons.check_box_outlined,
-        'goal_checkin_due' => Icons.flag,
-        _ => Icons.event,
-      };
- 
-  Color? _parseColor(String hex) {
-    final h = hex.replaceFirst('#', '');
-    if (h.length == 6) {
-      return Color(int.parse('FF$h', radix: 16));
-    }
-    return null;
   }
  
   Future<void> _managePersonalEvent(String id) async {
@@ -938,7 +1027,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
       }
     });
     final ui = ref.watch(calendarProvider);
-    return Scaffold(
+    final parentTheme = Theme.of(context);
+    final calendarTheme = parentTheme.copyWith(
+      colorScheme: parentTheme.colorScheme.copyWith(
+        primary: _calendarPurple,
+        onPrimary: Colors.white,
+        primaryContainer: _calendarPurple.withValues(alpha: .14),
+      ),
+    );
+    return Theme(
+      data: calendarTheme,
+      child: Scaffold(
       appBar: AppBar(
         title: Text(context.tr('My Calendar')),
         bottom: TabBar(
@@ -976,6 +1075,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen>
                 _trophiesTab(),
               ],
             ),
+      ),
     );
   }
  
