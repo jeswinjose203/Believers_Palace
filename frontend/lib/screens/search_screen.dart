@@ -210,7 +210,7 @@ class _ChurchCard extends StatelessWidget {
           if ((church.address ?? '').isNotEmpty) Positioned(left: 10, bottom: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5), decoration: BoxDecoration(color: Colors.black.withValues(alpha: .58), borderRadius: BorderRadius.circular(14)), child: Text(church.address!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 10)))),
         ])),
         Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [Expanded(child: Text(church.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _plum, fontSize: 18, fontWeight: FontWeight.w700, fontFamily: featured ? 'serif' : null))), Icon(isMyChurch ? Icons.favorite : Icons.favorite_border, color: _plum, size: 21)]),
+          Row(children: [Expanded(child: Text(church.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _plum, fontSize: 18, fontWeight: FontWeight.w700, fontFamily: 'serif'))), Icon(isMyChurch ? Icons.favorite : Icons.favorite_border, color: _plum, size: 21)]),
           if ((church.address ?? '').isNotEmpty) Text(church.address!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF9C929F), fontSize: 12)),
           if ((church.description ?? '').isNotEmpty) ...[
             const SizedBox(height: 8),
