@@ -89,9 +89,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
  
-  double get _cacheMb =>
-      PaintingBinding.instance.imageCache.currentSizeBytes / (1024 * 1024);
- 
   // ---- Account ------------------------------------------------------------
  
   /// The backend has no "change password while signed in" endpoint, so this
@@ -156,14 +153,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
  
   // ---- Other --------------------------------------------------------------
- 
-  void _clearCache() {
-    final cache = PaintingBinding.instance.imageCache;
-    cache.clear();
-    cache.clearLiveImages();
-    setState(() {});
-    _toast(context.tr('Cache cleared'));
-  }
  
   void _legal(String title) {
     showDialog<void>(
@@ -248,17 +237,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onTap: _changePassword,
                     ),
                     SettingsRow(
-                      icon: Icons.verified_user_outlined,
-                      title: context.tr('Two-Factor Authentication'),
-                      subtitle: context.tr('Add an extra layer of security'),
-                      trailing: Switch(
-                        value: false,
-                        // Not supported by the backend yet: keep it off.
-                        onChanged: (_) =>
-                            _comingSoon('Two-factor authentication'),
-                      ),
-                    ),
-                    SettingsRow(
                       icon: Icons.devices_outlined,
                       title: context.tr('Log out of all devices'),
                       onTap: _logoutEverywhere,
@@ -314,20 +292,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .checkManually(context),
                     ),
                     SettingsRow(
-                      icon: Icons.delete_outline,
-                      title: context.tr('Clear Cache'),
-                      value: '${_cacheMb.toStringAsFixed(1)} MB',
-                      onTap: _clearCache,
-                    ),
-                    SettingsRow(
                       icon: Icons.info_outline,
                       title: context.tr('Terms & Conditions'),
                       onTap: () => _legal(context.tr('Terms & Conditions')),
-                    ),
-                    SettingsRow(
-                      icon: Icons.verified_user_outlined,
-                      title: context.tr('Privacy Policy'),
-                      onTap: () => _legal(context.tr('Privacy Policy')),
                     ),
                   ]),
                 ],
