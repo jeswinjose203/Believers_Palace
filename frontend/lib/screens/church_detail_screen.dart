@@ -16,6 +16,7 @@ import 'event_registrations_screen.dart';
 import '../features/catechism/screens/catechism_entry_screen.dart';
 import 'hall_detail_screen.dart';
 import 'marketplace_screen.dart';
+import '../widgets/user_error.dart';
 
 const _kPurple = Color(0xFF702078);
 const _kPurpleDark = Color(0xFF55204F);
@@ -87,12 +88,12 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loadError = e.toString());
+      setState(() => _loadError = userErrorMessage(e));
     }
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr(message))));
+    if (mounted) showUserError(context, message);
   }
 
   void _showSuccess(String message) {
@@ -131,24 +132,6 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
     }
   }
 
-  /// Heart action: make this the signed-in member's church.
-  Future<void> _setAsMyChurch() async {
-    final user = ref.read(authProvider).user;
-    if (user == null) return;
-    if (user.churchId == widget.church.id) {
-      _showSuccess('This is already your church');
-      return;
-    }
-    try {
-      await ref
-          .read(authProvider.notifier)
-          .updateProfile({'churchId': widget.church.id});
-      _showSuccess('Set as your church');
-    } catch (e) {
-      _showError(e.toString());
-    }
-  }
-
   void _openChangeChurch() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -175,7 +158,6 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
     final canManage = _canManage(user);
     final canManageContent = _canManageContent(user);
     final canBook = user?.role != 'super_admin';
-    final isMyChurch = user?.churchId == widget.church.id;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -186,16 +168,9 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
         centerTitle: true,
         title: Text(
           _church.name,
-          style: const TextStyle(fontWeight: FontWeight.w600),
+          style: const TextStyle(fontWeight: FontWeight.w600, fontFamily: 'serif'),
         ),
         actions: [
-          if (user?.role == 'user')
-            IconButton(
-              icon: Icon(isMyChurch ? Icons.favorite : Icons.favorite_border),
-              color: _kPurple,
-              tooltip: isMyChurch ? context.tr('Your church') : context.tr('Set as my church'),
-              onPressed: _setAsMyChurch,
-            ),
           PopupMenuButton<String>(
             tooltip: context.tr('More'),
             onSelected: (v) {
@@ -303,6 +278,7 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
+                        fontFamily: 'serif',
                       ),
                     ),
                     if (address.isNotEmpty) ...[
@@ -389,7 +365,7 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
                   _showSuccess('Registered for event');
                 }
               } catch (e) {
-                _showError(e.toString());
+                _showError(userErrorMessage(e));
               }
             },
             child: Text(context.tr('Register')),
@@ -555,7 +531,7 @@ class _AnnouncementsTabState extends ConsumerState<_AnnouncementsTab> {
       widget.onSuccess('Saved');
       _refresh();
     } catch (e) {
-      widget.onError(e.toString());
+      widget.onError(userErrorMessage(e));
     }
   }
 
@@ -566,7 +542,7 @@ class _AnnouncementsTabState extends ConsumerState<_AnnouncementsTab> {
       widget.onSuccess('Deleted');
       _refresh();
     } catch (e) {
-      widget.onError(e.toString());
+      widget.onError(userErrorMessage(e));
     }
   }
 
@@ -798,7 +774,7 @@ class _HallsTabState extends ConsumerState<_HallsTab> {
       widget.onSuccess('Saved');
       _refresh();
     } catch (e) {
-      widget.onError(e.toString());
+      widget.onError(userErrorMessage(e));
     }
   }
 
@@ -809,7 +785,7 @@ class _HallsTabState extends ConsumerState<_HallsTab> {
       widget.onSuccess('Deleted');
       _refresh();
     } catch (e) {
-      widget.onError(e.toString());
+      widget.onError(userErrorMessage(e));
     }
   }
 
@@ -1135,7 +1111,7 @@ class _EventsTabState extends ConsumerState<_EventsTab> {
       widget.onSuccess('Saved');
       _refresh();
     } catch (e) {
-      widget.onError(e.toString());
+      widget.onError(userErrorMessage(e));
     }
   }
 
@@ -1168,7 +1144,7 @@ class _EventsTabState extends ConsumerState<_EventsTab> {
       widget.onSuccess('Registration cancelled');
       _refresh();
     } catch (err) {
-      widget.onError(err.toString());
+      widget.onError(userErrorMessage(err));
     }
   }
 
@@ -1179,7 +1155,7 @@ class _EventsTabState extends ConsumerState<_EventsTab> {
       widget.onSuccess('Deleted');
       _refresh();
     } catch (err) {
-      widget.onError(err.toString());
+      widget.onError(userErrorMessage(err));
     }
   }
 
@@ -1427,7 +1403,7 @@ class _ManagedList<T> extends StatelessWidget {
           return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
-          return Center(child: Text(context.tr('Error: {0}', [snapshot.error])));
+          return Center(child: Text(context.tr(userErrorMessage(snapshot.error))));
         }
         final items = snapshot.data?.data ?? [];
         return Stack(
@@ -1536,7 +1512,7 @@ Future<bool> _showNewBookingDialog(
     final res = await ref.read(apiServiceProvider).listHalls(churchId, limit: 100);
     halls = res.data;
   } catch (e) {
-    onError(e.toString());
+    onError(userErrorMessage(e));
     return false;
   }
   if (!context.mounted) return false;
@@ -1619,7 +1595,7 @@ Future<bool> _showNewBookingDialog(
     onSuccess('Booking requested');
     return true;
   } catch (e) {
-    onError(e.toString());
+    onError(userErrorMessage(e));
     return false;
   }
 }
@@ -1975,7 +1951,7 @@ class _AboutTabState extends ConsumerState<_AboutTab> {
           );
         }
         if (snap.hasError) {
-          return Text(context.tr('Error: {0}', [snap.error]),
+          return Text(context.tr(userErrorMessage(snap.error)),
               style: const TextStyle(color: Colors.red));
         }
         final items = snap.data?.data ?? <T>[];

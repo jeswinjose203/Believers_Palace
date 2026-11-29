@@ -91,8 +91,9 @@ class CalendarNotifier extends StateNotifier<CalendarUiState> {
         to = from.add(const Duration(days: 1));
         break;
       case CalendarViewMode.month:
-        from = DateTime(sel.year, sel.month, 1).subtract(const Duration(days: 7));
-        to = DateTime(sel.year, sel.month + 1, 1).add(const Duration(days: 37));
+        final focus = state.focusedDay;
+        from = DateTime(focus.year, focus.month, 1).subtract(const Duration(days: 7));
+        to = DateTime(focus.year, focus.month + 1, 1).add(const Duration(days: 37));
         break;
     }
     final items = await _api.getCalendarSchedule(from, to);
@@ -115,6 +116,11 @@ class CalendarNotifier extends StateNotifier<CalendarUiState> {
  
   Future<void> selectDay(DateTime day) async {
     state = state.copyWith(selectedDay: day, focusedDay: day);
+    await refreshSchedule();
+  }
+
+  Future<void> focusMonth(DateTime day) async {
+    state = state.copyWith(focusedDay: day);
     await refreshSchedule();
   }
 }

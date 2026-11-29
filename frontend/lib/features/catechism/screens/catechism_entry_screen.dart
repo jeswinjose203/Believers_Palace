@@ -9,6 +9,7 @@ import '../services/catechism_api.dart';
 import 'catechism_student_dashboard_screen.dart';
 import 'catechism_list_screen.dart';
 import 'catechism_workspace_screen.dart';
+import '../../../widgets/user_error.dart';
 
 class CatechismEntryScreen extends ConsumerWidget {
   const CatechismEntryScreen({super.key, required this.churchId});
@@ -34,7 +35,8 @@ class CatechismEntryScreen extends ConsumerWidget {
                     context,
                     MaterialPageRoute(
                         builder: (_) => const CatechismTeacherScreen())))),
-        Card(
+        if (!isAdmin)
+          Card(
             child: ListTile(
                 leading: const Icon(Icons.family_restroom),
                 title: Text(context.tr('Enter as Student / Parent')),
@@ -121,28 +123,24 @@ class _TeacherAssignmentsState extends ConsumerState<_TeacherAssignments> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: Text(context.tr('Assign Catechism teachers')),
-          actions: [
-            IconButton(
-              tooltip: context.tr('Teacher requests'),
-              icon: const Icon(Icons.mark_email_unread_outlined),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      _TeacherRequestsScreen(churchId: widget.churchId),
-                ),
-              ),
-            ),
-          ],
-        ),
-        body: FutureBuilder<PaginatedResponse<CatechismClass>>(
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 2,
+        child: Scaffold(
+        appBar: AppBar(title: Text(context.tr('Assign Catechism teachers'))),
+        body: Column(children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: TabBar(tabs: [
+              Tab(text: context.tr('Assignments')),
+              Tab(text: context.tr('Accept requests')),
+            ]),
+          ),
+          Expanded(child: TabBarView(children: [
+            FutureBuilder<PaginatedResponse<CatechismClass>>(
           future: _classes,
           builder: (context, classes) {
             if (classes.hasError) {
-              return Center(child: Text(classes.error.toString()));
+              return Center(child: Text(userErrorMessage(classes.error)));
             }
             if (!classes.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -177,7 +175,7 @@ class _TeacherAssignmentsState extends ConsumerState<_TeacherAssignments> {
                       future: _members,
                       builder: (context, members) {
                         if (members.hasError) {
-                          return Center(child: Text(members.error.toString()));
+                          return Center(child: Text(userErrorMessage(members.error)));
                         }
                         if (!members.hasData) {
                           return const Center(
@@ -206,7 +204,7 @@ class _TeacherAssignmentsState extends ConsumerState<_TeacherAssignments> {
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(SnackBar(
-                                              content: Text(e.toString())));
+                                              content: Text(userErrorMessage(e))));
                                     }
                                   }
                                 })
@@ -214,6 +212,10 @@ class _TeacherAssignmentsState extends ConsumerState<_TeacherAssignments> {
                       }))
             ]);
           },
+            ),
+            _TeacherRequestsScreen(churchId: widget.churchId),
+          ])),
+        ]),
         ),
       );
 }
@@ -256,21 +258,17 @@ class _TeacherRequestsScreenState
       if (mounted) setState(_load);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.toString())),
-        );
+        showUserError(context, error);
       }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Teacher requests'))),
-        body: FutureBuilder<Map<String, dynamic>>(
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
           future: _requests,
           builder: (context, requestsSnapshot) {
             if (requestsSnapshot.hasError) {
-              return Center(child: Text(requestsSnapshot.error.toString()));
+              return Center(child: Text(userErrorMessage(requestsSnapshot.error)));
             }
             if (!requestsSnapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -286,7 +284,7 @@ class _TeacherRequestsScreenState
               future: _classes,
               builder: (context, classesSnapshot) {
                 if (classesSnapshot.hasError) {
-                  return Center(child: Text(classesSnapshot.error.toString()));
+                  return Center(child: Text(userErrorMessage(classesSnapshot.error)));
                 }
                 if (!classesSnapshot.hasData) {
                   return const Center(child: CircularProgressIndicator());
@@ -375,6 +373,5 @@ class _TeacherRequestsScreenState
               },
             );
           },
-        ),
-      );
+        );
 }

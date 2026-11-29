@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
  
 import '../l10n/app_locale.dart';
 import '../core/auth_provider.dart';
-import '../models/calendar_models.dart';
 import '../services/api_service.dart';
 import '../services/android_update_service.dart';
 import 'profile_screen.dart';
+import '../widgets/user_error.dart';
  
 /// Settings page, opened from Profile > Settings.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -21,75 +21,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
  
   void _comingSoon(String what) => _toast(context.tr('{0} is not available yet', [context.tr(what)]));
- 
-  Future<void> _calendarPreferences() async {
-    CalendarPreferences? prefs;
-    try {
-      prefs = await ref.read(apiServiceProvider).getCalendarPreferences();
-    } catch (e) {
-      if (mounted) _toast('$e');
-      return;
-    }
-    if (!mounted) return;
-    var week = prefs.weekStartsOn;
-    var df = prefs.dateFormat;
-    var country = prefs.holidayCountry;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSt) => AlertDialog(
-          title: Text(ctx.tr('Calendar preferences')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                value: week,
-                decoration: InputDecoration(labelText: ctx.tr('Week starts on')),
-                items: [
-                  DropdownMenuItem(value: 'monday', child: Text(ctx.tr('Monday'))),
-                  DropdownMenuItem(value: 'sunday', child: Text(ctx.tr('Sunday'))),
-                ],
-                onChanged: (v) => setSt(() => week = v ?? week),
-              ),
-              DropdownButtonFormField<String>(
-                value: df,
-                decoration: InputDecoration(labelText: ctx.tr('Date format')),
-                items: const [
-                  DropdownMenuItem(value: 'dmy', child: Text('DD/MM/YYYY')),
-                  DropdownMenuItem(value: 'mdy', child: Text('MM/DD/YYYY')),
-                  DropdownMenuItem(value: 'ymd', child: Text('YYYY-MM-DD')),
-                ],
-                onChanged: (v) => setSt(() => df = v ?? df),
-              ),
-              TextField(
-                decoration: InputDecoration(labelText: ctx.tr('Holiday country (ISO)')),
-                controller: TextEditingController(text: country),
-                onChanged: (v) => country = v.toUpperCase(),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('Cancel'))),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(ctx.tr('Save'))),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await ref.read(apiServiceProvider).patchCalendarPreferences({
-        'weekStartsOn': week,
-        'dateFormat': df,
-        'holidayCountry': country,
-      });
-      if (mounted) _toast(context.tr('Calendar preferences saved'));
-    } catch (e) {
-      _toast('$e');
-    }
-  }
- 
-  double get _cacheMb =>
-      PaintingBinding.instance.imageCache.currentSizeBytes / (1024 * 1024);
  
   // ---- Account ------------------------------------------------------------
  
@@ -120,7 +51,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await ref.read(apiServiceProvider).forgotPassword(email);
       if (mounted) _toast(context.tr('Password reset email sent to {0}', [email]));
     } catch (e) {
-      if (mounted) _toast(e.toString());
+      if (mounted) showUserError(context, e);
     }
   }
  
@@ -150,19 +81,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       // main.dart swaps to the login screen; drop this pushed route.
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
     } catch (e) {
-      _toast(e.toString());
+      if (mounted) showUserError(context, e);
     }
   }
  
   // ---- Other --------------------------------------------------------------
- 
-  void _clearCache() {
-    final cache = PaintingBinding.instance.imageCache;
-    cache.clear();
-    cache.clearLiveImages();
-    setState(() {});
-    _toast(context.tr('Cache cleared'));
-  }
  
   void _legal(String title) {
     showDialog<void>(
@@ -247,17 +170,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onTap: _changePassword,
                     ),
                     SettingsRow(
-                      icon: Icons.verified_user_outlined,
-                      title: context.tr('Two-Factor Authentication'),
-                      subtitle: context.tr('Add an extra layer of security'),
-                      trailing: Switch(
-                        value: false,
-                        // Not supported by the backend yet: keep it off.
-                        onChanged: (_) =>
-                            _comingSoon('Two-factor authentication'),
-                      ),
-                    ),
-                    SettingsRow(
                       icon: Icons.devices_outlined,
                       title: context.tr('Log out of all devices'),
                       onTap: _logoutEverywhere,
@@ -281,12 +193,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       title: context.tr('Theme'),
                       value: context.tr('Light'),
                       onTap: () => _toast(context.tr('Only the light theme is available')),
-                    ),
-                    SettingsRow(
-                      icon: Icons.calendar_month_outlined,
-                      title: context.tr('Calendar'),
-                      subtitle: context.tr('Week start, date format, holidays'),
-                      onTap: _calendarPreferences,
                     ),
                   ]),
                   _section(context.tr('Privacy & Security')),
@@ -313,20 +219,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           .checkManually(context),
                     ),
                     SettingsRow(
-                      icon: Icons.delete_outline,
-                      title: context.tr('Clear Cache'),
-                      value: '${_cacheMb.toStringAsFixed(1)} MB',
-                      onTap: _clearCache,
-                    ),
-                    SettingsRow(
                       icon: Icons.info_outline,
                       title: context.tr('Terms & Conditions'),
                       onTap: () => _legal(context.tr('Terms & Conditions')),
-                    ),
-                    SettingsRow(
-                      icon: Icons.verified_user_outlined,
-                      title: context.tr('Privacy Policy'),
-                      onTap: () => _legal(context.tr('Privacy Policy')),
                     ),
                   ]),
                 ],
