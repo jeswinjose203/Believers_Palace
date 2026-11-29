@@ -168,7 +168,7 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
         centerTitle: true,
         title: Text(
           _church.name,
-          style: const TextStyle(fontWeight: FontWeight.w600),
+          style: const TextStyle(fontWeight: FontWeight.w600, fontFamily: 'serif'),
         ),
         actions: [
           PopupMenuButton<String>(
@@ -278,6 +278,7 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
+                        fontFamily: 'serif',
                       ),
                     ),
                     if (address.isNotEmpty) ...[
