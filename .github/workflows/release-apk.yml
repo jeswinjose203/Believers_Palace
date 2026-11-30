@@ -34,12 +34,18 @@ jobs:
     timeout-minutes: 30
     environment: production
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          sparse-checkout: frontend
+      - name: Fetch release source and version tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.extraHeader=Authorization: Basic $auth" fetch \
+            --no-recurse-submodules --tags origin "$GITHUB_SHA"
+          git update-ref --no-deref HEAD FETCH_HEAD
 
       - name: Validate configuration and resolve version
         id: meta
@@ -111,11 +117,11 @@ jobs:
               return found
 
           def pubspec_version() -> str:
-              with open("frontend/pubspec.yaml", encoding="utf-8") as fh:
-                  for line in fh:
-                      m = re.match(r"^\s*version:\s*(\d+\.\d+\.\d+)(?:\+\d+)?\s*$", line)
-                      if m:
-                          return m.group(1)
+              pubspec = subprocess.check_output(["git", "show", "HEAD:frontend/pubspec.yaml"], text=True)
+              for line in pubspec.splitlines():
+                  m = re.match(r"^\s*version:\s*(\d+\.\d+\.\d+)(?:\+\d+)?\s*$", line)
+                  if m:
+                      return m.group(1)
               return "0.1.0"
 
           def release_has_apk(tag: str) -> bool:
@@ -205,11 +211,13 @@ jobs:
           print(f"Resolved release: tag={tag}, version={version}, build={build}, prerelease={prerelease}, should_release={should_release}")
           PY
 
-      - name: Check out APK source commit
+      - name: Extract the Android build source
         if: steps.meta.outputs.should_release == 'true'
         env:
           SOURCE_SHA: ${{ steps.meta.outputs.source_sha }}
-        run: git checkout --detach "$SOURCE_SHA"
+        run: |
+          set -euo pipefail
+          git archive "$SOURCE_SHA" frontend | tar -xf -
 
       - name: Set up Java
         if: steps.meta.outputs.should_release == 'true'
@@ -229,11 +237,13 @@ jobs:
       - name: Prepare Android project
         if: steps.meta.outputs.should_release == 'true'
         working-directory: frontend
+        env:
+          SOURCE_SHA: ${{ steps.meta.outputs.source_sha }}
         run: |
           set -euo pipefail
           flutter create --org com.example --project-name believers_palace --platforms=android .
           # Preserve tracked AndroidManifest.xml, MainActivity.kt, and update_paths.xml.
-          git checkout -- android/
+          git archive "$SOURCE_SHA" frontend/android | tar -xf - -C ..
           flutter pub get
           dart run flutter_launcher_icons
 
