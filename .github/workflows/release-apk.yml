@@ -243,7 +243,7 @@ jobs:
           set -euo pipefail
           flutter create --org com.example --project-name believers_palace --platforms=android .
           # Preserve tracked AndroidManifest.xml, MainActivity.kt, and update_paths.xml.
-          git archive "$SOURCE_SHA" frontend/android | tar -xf - -C ..
+          git -C .. archive "$SOURCE_SHA" frontend/android | tar -xf - -C ..
           flutter pub get
           dart run flutter_launcher_icons
 
