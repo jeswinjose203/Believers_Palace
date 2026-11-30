@@ -58,7 +58,11 @@ class _SessionFormScreenState extends ConsumerState<SessionFormScreen> {
     final body = {
       'title': _title.text.trim(),
       'topic': _topic.text.trim().isEmpty ? null : _topic.text.trim(),
-      'sessionDate': _date.toIso8601String().split('T').first,
+      // SessionDate is decoded as Go time.Time, which requires RFC3339.
+      // Preserve the date picked in the UI without timezone shifting it.
+      'sessionDate': '${_date.year.toString().padLeft(4, '0')}-'
+          '${_date.month.toString().padLeft(2, '0')}-'
+          '${_date.day.toString().padLeft(2, '0')}T00:00:00Z',
       'startTime': _start.text.trim(),
       'endTime': _end.text.trim(),
       'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),

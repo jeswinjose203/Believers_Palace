@@ -138,7 +138,9 @@ class CatechismEnrollment {
 
   Map<String, dynamic> toCreateJson() => {
         'studentName': studentName,
-        'dateOfBirth': dateOfBirth.toIso8601String().split('T').first,
+        'dateOfBirth': '${dateOfBirth.year.toString().padLeft(4, '0')}-'
+            '${dateOfBirth.month.toString().padLeft(2, '0')}-'
+            '${dateOfBirth.day.toString().padLeft(2, '0')}T00:00:00Z',
         'notes': notes,
       };
 }
@@ -178,7 +180,9 @@ class CatechismSession {
   Map<String, dynamic> toJson() => {
         'title': title,
         'topic': topic,
-        'sessionDate': sessionDate.toIso8601String().split('T').first,
+        'sessionDate': '${sessionDate.year.toString().padLeft(4, '0')}-'
+            '${sessionDate.month.toString().padLeft(2, '0')}-'
+            '${sessionDate.day.toString().padLeft(2, '0')}T00:00:00Z',
         'startTime': startTime,
         'endTime': endTime,
         'notes': notes,
