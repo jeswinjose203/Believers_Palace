@@ -1,0 +1,455 @@
+name: Build and release Android APK
+
+on:
+  push:
+    branches: [release]
+    tags: ['v*.*.*\+*']
+    paths-ignore: ['.github/workflows/release-apk.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Semantic version (e.g. 0.1.5). Leave blank to auto-detect.
+        required: false
+        type: string
+      build:
+        description: Positive Android build number. Leave blank to auto-increment.
+        required: false
+        type: string
+      prerelease:
+        description: Publish as prerelease (does not update /releases/latest).
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-release
+  cancel-in-progress: false
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: frontend
+
+      - name: Validate configuration and resolve version
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUILD: ${{ inputs.build }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL || vars.API_BASE_URL }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          missing=()
+          for setting in API_BASE_URL ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!setting}" ]]; then
+              missing+=("$setting")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing Production configuration: ${missing[*]}"
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from urllib.parse import urlparse
+
+          api_url = os.environ["API_BASE_URL"].strip().rstrip("/")
+          parsed = urlparse(api_url)
+          if (
+              parsed.scheme != "https"
+              or not parsed.hostname
+              or parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+              or parsed.username
+              or parsed.password
+              or parsed.query
+              or parsed.fragment
+          ):
+              sys.exit("API_BASE_URL must be a public HTTPS URL without userinfo, query, or fragment.")
+
+          tag_re = re.compile(r"^v(\d+\.\d+\.\d+)\+([1-9]\d{0,9})$")
+          ver_re = re.compile(r"^(\d+\.\d+\.\d+)$")
+
+          def semver_tuple(v: str) -> tuple[int, int, int]:
+              return tuple(int(x) for x in v.split("."))
+
+          def existing_tags() -> list[tuple[int, str, str]]:
+              out = subprocess.check_output(["git", "tag", "-l", "v*+*"], text=True)
+              found = []
+              for line in out.splitlines():
+                  m = tag_re.match(line.strip())
+                  if not m:
+                      continue
+                  b = int(m.group(2))
+                  if b <= 2100000000:
+                      found.append((b, m.group(1), line.strip()))
+              return found
+
+          def pubspec_version() -> str:
+              with open("frontend/pubspec.yaml", encoding="utf-8") as fh:
+                  for line in fh:
+                      m = re.match(r"^\s*version:\s*(\d+\.\d+\.\d+)(?:\+\d+)?\s*$", line)
+                      if m:
+                          return m.group(1)
+              return "0.1.0"
+
+          def release_has_apk(tag: str) -> bool:
+              proc = subprocess.run(
+                  ["gh", "release", "view", tag, "--json", "assets"],
+                  capture_output=True,
+                  text=True,
+              )
+              if proc.returncode != 0:
+                  return False
+              data = json.loads(proc.stdout)
+              return any(a.get("name") == "believers-palace.apk" for a in data.get("assets", []))
+
+          all_tags = existing_tags()
+          max_build = max((b for b, _, _ in all_tags), default=0)
+          highest_tag_ver = max((semver_tuple(v) for _, v, _ in all_tags), default=(0, 0, 0))
+          pub_ver = semver_tuple(pubspec_version())
+          default_ver = ".".join(str(x) for x in max(highest_tag_ver, pub_ver))
+
+          event = os.environ["EVENT_NAME"]
+          ref_type = os.environ["REF_TYPE"]
+          ref_name = os.environ["REF_NAME"]
+          prerelease = os.environ.get("INPUT_PRERELEASE", "false").lower() == "true"
+          should_release = True
+
+          if event == "push" and ref_type == "tag":
+              m = tag_re.match(ref_name)
+              if not m:
+                  sys.exit(f"Tag '{ref_name}' must match vX.Y.Z+BUILD (e.g. v0.1.5+8).")
+              version = m.group(1)
+              build = int(m.group(2))
+              if build > 2100000000:
+                  sys.exit("Build number must be <= 2100000000.")
+              tag = ref_name
+              if release_has_apk(tag):
+                  print(f"Release {tag} already has believers-palace.apk; skipping.")
+                  should_release = False
+          elif event == "push":
+              pointed = subprocess.check_output(
+                  ["git", "tag", "--points-at", "HEAD", "v*+*"], text=True
+              ).splitlines()
+              matched = [t.strip() for t in pointed if tag_re.match(t.strip())]
+              if matched:
+                  tag = matched[-1]
+                  m = tag_re.match(tag)
+                  version = m.group(1)
+                  build = int(m.group(2))
+                  if release_has_apk(tag):
+                      print(f"HEAD already tagged {tag} with believers-palace.apk; skipping.")
+                      should_release = False
+              else:
+                  version = default_ver
+                  build = max_build + 1
+                  tag = f"v{version}+{build}"
+          else:
+              in_ver = os.environ.get("INPUT_VERSION", "").strip()
+              in_build = os.environ.get("INPUT_BUILD", "").strip()
+              if in_ver:
+                  if not ver_re.match(in_ver):
+                      sys.exit(f"Invalid version '{in_ver}'; expected X.Y.Z.")
+                  version = in_ver
+              else:
+                  version = default_ver
+              if in_build:
+                  if not re.match(r"^[1-9]\d{0,9}$", in_build) or int(in_build) > 2100000000:
+                      sys.exit(f"Invalid build '{in_build}'; expected 1..2100000000.")
+                  build = int(in_build)
+              else:
+                  build = max_build + 1
+              tag = f"v{version}+{build}"
+              if release_has_apk(tag):
+                  sys.exit(f"Release {tag} already exists with believers-palace.apk.")
+
+          if build > 2100000000:
+              sys.exit("Build number exceeds 2100000000.")
+
+          source_ref = f"refs/tags/{tag}^{{commit}}" if any(t == tag for _, _, t in all_tags) else "HEAD"
+          source_sha = subprocess.check_output(["git", "rev-parse", "--verify", source_ref], text=True).strip()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"should_release={'true' if should_release else 'false'}\n")
+              out.write(f"version={version}\n")
+              out.write(f"build={build}\n")
+              out.write(f"tag={tag}\n")
+              out.write(f"source_sha={source_sha}\n")
+              out.write(f"prerelease={'true' if prerelease else 'false'}\n")
+              out.write(f"api_base_url={api_url}\n")
+          print(f"Resolved release: tag={tag}, version={version}, build={build}, prerelease={prerelease}, should_release={should_release}")
+          PY
+
+      - name: Check out APK source commit
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          SOURCE_SHA: ${{ steps.meta.outputs.source_sha }}
+        run: git checkout --detach "$SOURCE_SHA"
+
+      - name: Set up Java
+        if: steps.meta.outputs.should_release == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        if: steps.meta.outputs.should_release == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+
+      - name: Prepare Android project
+        if: steps.meta.outputs.should_release == 'true'
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          flutter create --org com.example --project-name believers_palace --platforms=android .
+          # Preserve tracked AndroidManifest.xml, MainActivity.kt, and update_paths.xml.
+          git checkout -- android/
+          flutter pub get
+          dart run flutter_launcher_icons
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          kts_path = Path("android/app/build.gradle.kts")
+          groovy_path = Path("android/app/build.gradle")
+
+          if kts_path.exists():
+              text = kts_path.read_text(encoding="utf-8")
+              if "isCoreLibraryDesugaringEnabled" not in text:
+                  updated, n = re.subn(
+                      r"(compileOptions\s*\{)",
+                      r"\1\n        isCoreLibraryDesugaringEnabled = true",
+                      text,
+                      count=1,
+                  )
+                  if n != 1:
+                      sys.exit("Failed to enable core library desugaring in android/app/build.gradle.kts")
+                  text = updated
+              if "desugar_jdk_libs" not in text:
+                  if re.search(r"(?m)^dependencies\s*\{", text):
+                      text = re.sub(
+                          r"(?m)^(dependencies\s*\{)",
+                          r'\1\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',
+                          text,
+                          count=1,
+                      )
+                  else:
+                      text = text.rstrip() + '\n\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              kts_path.write_text(text, encoding="utf-8")
+          elif groovy_path.exists():
+              text = groovy_path.read_text(encoding="utf-8")
+              if "coreLibraryDesugaringEnabled" not in text:
+                  updated, n = re.subn(
+                      r"(compileOptions\s*\{)",
+                      r"\1\n        coreLibraryDesugaringEnabled true",
+                      text,
+                      count=1,
+                  )
+                  if n != 1:
+                      sys.exit("Failed to enable core library desugaring in android/app/build.gradle")
+                  text = updated
+              if "desugar_jdk_libs" not in text:
+                  if re.search(r"(?m)^dependencies\s*\{", text):
+                      text = re.sub(
+                          r"(?m)^(dependencies\s*\{)",
+                          r"\1\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'",
+                          text,
+                          count=1,
+                      )
+                  else:
+                      text = text.rstrip() + "\n\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+              groovy_path.write_text(text, encoding="utf-8")
+          else:
+              sys.exit("Missing android/app/build.gradle(.kts) after flutter create")
+          PY
+
+      - name: Run Flutter tests
+        if: steps.meta.outputs.should_release == 'true'
+        working-directory: frontend
+        run: flutter test
+
+      - name: Build, sign, and verify APK
+        id: build
+        if: steps.meta.outputs.should_release == 'true'
+        working-directory: frontend
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          APP_BUILD: ${{ steps.meta.outputs.build }}
+          API_BASE_URL: ${{ steps.meta.outputs.api_base_url }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          FCM_PROJECT_ID: ${{ secrets.FCM_PROJECT_ID || vars.FCM_PROJECT_ID }}
+          FCM_SENDER_ID: ${{ secrets.FCM_SENDER_ID || vars.FCM_SENDER_ID }}
+          FCM_API_KEY: ${{ secrets.FCM_API_KEY || vars.FCM_API_KEY }}
+          FCM_ANDROID_APP_ID: ${{ secrets.FCM_ANDROID_APP_ID || vars.FCM_ANDROID_APP_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir=$(mktemp -d)
+          trap 'rm -rf "$signing_dir"' EXIT
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$signing_dir/release.keystore"
+
+          defines_file="$signing_dir/dart-defines.json"
+          python3 - <<'PY' "$defines_file"
+          import base64
+          import json
+          import os
+          import sys
+
+          out_path = sys.argv[1]
+          defines = {
+              "APP_RELEASE_BUILD": os.environ["APP_BUILD"],
+              "API_BASE_URL": os.environ["API_BASE_URL"],
+          }
+
+          gs_b64 = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
+          if gs_b64:
+              gs = json.loads(base64.b64decode("".join(gs_b64.split())))
+              clients = [
+                  c for c in gs.get("client", [])
+                  if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.example.believers_palace"
+              ]
+              if not clients:
+                  sys.exit("GOOGLE_SERVICES_JSON_BASE64 is missing com.example.believers_palace client.")
+              client = clients[0]
+              proj = gs.get("project_info", {})
+              fcm = {
+                  "FCM_PROJECT_ID": proj.get("project_id", ""),
+                  "FCM_SENDER_ID": proj.get("project_number", ""),
+                  "FCM_API_KEY": (client.get("api_key") or [{}])[0].get("current_key", ""),
+                  "FCM_ANDROID_APP_ID": client.get("client_info", {}).get("mobilesdk_app_id", ""),
+              }
+              missing = [k for k, v in fcm.items() if not v]
+              if missing:
+                  sys.exit(f"GOOGLE_SERVICES_JSON_BASE64 is missing fields: {', '.join(missing)}")
+              defines.update(fcm)
+          else:
+              fcm_keys = ["FCM_PROJECT_ID", "FCM_SENDER_ID", "FCM_API_KEY", "FCM_ANDROID_APP_ID"]
+              fcm = {k: os.environ.get(k, "").strip() for k in fcm_keys}
+              provided = [k for k, v in fcm.items() if v]
+              if len(provided) == len(fcm_keys):
+                  defines.update(fcm)
+              elif provided:
+                  missing = [k for k, v in fcm.items() if not v]
+                  sys.exit(f"Partial Firebase configuration; missing: {', '.join(missing)}")
+              else:
+                  print("::warning::No Firebase configuration provided; push notifications and phone auth will be disabled in this APK.")
+
+          with open(out_path, "w", encoding="utf-8") as fh:
+              json.dump(defines, fh)
+          PY
+
+          flutter build apk --release \
+            --build-name="$APP_VERSION" \
+            --build-number="$APP_BUILD" \
+            --dart-define-from-file="$defines_file"
+
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk_root" ]]; then
+            echo "ANDROID_HOME / ANDROID_SDK_ROOT is not set" >&2
+            exit 1
+          fi
+          apksigner_bin=$(find "$sdk_root/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)
+          if [[ -z "$apksigner_bin" ]]; then
+            echo "Could not locate apksigner in $sdk_root/build-tools" >&2
+            exit 1
+          fi
+
+          unsigned="build/app/outputs/flutter-apk/app-release.apk"
+          output="build/app/outputs/flutter-apk/believers-palace.apk"
+          "$apksigner_bin" sign \
+            --ks "$signing_dir/release.keystore" \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_STORE_PASSWORD \
+            --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$output" \
+            "$unsigned"
+
+          certs=$("$apksigner_bin" verify --print-certs "$output")
+          echo "$certs"
+          expected_cert=7546b1425a51ec3a7d9f5fde60bf3587e404aaeac9a146632c5d997ad514aa12
+          actual_certs=$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' <<<"$certs" | sort -u)
+          if [[ "$actual_certs" != "$expected_cert" ]]; then
+            echo "::error::The APK signing certificate does not match the published Android release."
+            exit 1
+          fi
+
+          sha256=$(sha256sum "$output" | awk '{print $1}')
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "Built and signed $output (SHA-256: $sha256)"
+
+      - name: Upload APK artifact
+        if: steps.meta.outputs.should_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: believers-palace-${{ steps.meta.outputs.tag }}
+          path: frontend/build/app/outputs/flutter-apk/believers-palace.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          APP_BUILD: ${{ steps.meta.outputs.build }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          APK_SHA256: ${{ steps.build.outputs.sha256 }}
+          SOURCE_SHA: ${{ steps.meta.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          apk_path="frontend/build/app/outputs/flutter-apk/believers-palace.apk"
+          notes=$(printf 'Android release v%s+%s\n\n- Commit: %s\n- Asset: `believers-palace.apk`\n- SHA-256: `%s`\n' \
+            "$APP_VERSION" "$APP_BUILD" "$SOURCE_SHA" "$APK_SHA256")
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$apk_path" --clobber
+          else
+            flags=()
+            if [[ "$PRERELEASE" == "true" ]]; then
+              flags+=(--prerelease)
+            else
+              flags+=(--latest)
+            fi
+            gh release create "$RELEASE_TAG" "$apk_path" \
+              --target "$SOURCE_SHA" \
+              --title "$RELEASE_TAG" \
+              --notes "$notes" \
+              "${flags[@]}"
+          fi
