@@ -20,6 +20,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   bool _hidePassword = true;
   bool _loading = false;
+  bool _teacher = false;
   String? _error;
 
   @override
@@ -43,7 +44,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       // On success authProvider flips to authenticated and main.dart swaps
       // the home widget to MainScreen.
-      await ref.read(authProvider.notifier).login(email, password);
+      await ref
+          .read(authProvider.notifier)
+          .login(email, password, teacher: _teacher);
     } catch (e) {
       if (mounted) setState(() => _error = userErrorMessage(e));
     } finally {
@@ -74,12 +77,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Column(
                 children: [
-                  Align(
+                  const Align(
                     alignment: Alignment.centerRight,
-                    child: Transform.translate(
-                      offset: const Offset(0, -60),
-                      child: const LanguagePickerButton(),
-                    ),
+                    child: LanguagePickerButton(),
                   ),
 
                   const SizedBox(height: 10),
@@ -252,6 +252,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ],
 
                   const SizedBox(height: 6),
+
+                  CheckboxListTile(
+                    title: Text(context.tr('Catechism teacher sign-in')),
+                    value: _teacher,
+                    onChanged: _loading ? null : (value) => setState(() {
+                      _teacher = value ?? false;
+                      _error = null;
+                    }),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    dense: true,
+                  ),
 
                   // Sign up button
                   Row(

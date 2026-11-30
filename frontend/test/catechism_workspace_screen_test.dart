@@ -184,7 +184,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'Update');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Could not complete the request'), findsOneWidget);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(ids, hasLength(2));
