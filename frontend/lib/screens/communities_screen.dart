@@ -11,6 +11,7 @@ import '../models/community_models.dart';
 import '../services/api_service.dart';
 import '../services/chat_live_service.dart';
 import '../services/chat_notification_service.dart';
+import '../services/group_chat_receipts.dart';
 import '../widgets/chat_notification_button.dart';
 import '../widgets/group_chat_bubble.dart';
 import '../widgets/image_picker_field.dart';
@@ -536,6 +537,10 @@ class _CommunityDetailScreenState extends ConsumerState<CommunityDetailScreen>
   bool _live = false;
   bool _catchUp = false;
   int _syncedSeq = 0;
+  late final _receipts =
+      GroupChatReceipts(_api, 'community', widget.community.id, () {
+    if (mounted) setState(() {});
+  });
 
   @override
   void initState() {
@@ -562,6 +567,7 @@ class _CommunityDetailScreenState extends ConsumerState<CommunityDetailScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _receipts.dispose();
     _timer?.cancel();
     _stopWatchingMessages();
     _scroll.removeListener(_onScroll);
@@ -616,6 +622,7 @@ class _CommunityDetailScreenState extends ConsumerState<CommunityDetailScreen>
           _syncedSeq = page.data.lastOrNull?.seq ?? 0;
           _hasMore = page.hasMore;
         });
+        _receipts.refresh(_syncedSeq);
       }
       if (widget.community.isAdmin) await _loadAdminLists();
       if (mounted) {
@@ -748,6 +755,7 @@ class _CommunityDetailScreenState extends ConsumerState<CommunityDetailScreen>
       });
       if (fresh.isNotEmpty && wasAtBottom) _scrollToBottom();
       if (hasMore && incoming.length >= 5 * _pageSize) _catchUp = true;
+      _receipts.refresh(_syncedSeq);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -1131,6 +1139,16 @@ class _CommunityDetailScreenState extends ConsumerState<CommunityDetailScreen>
                   content: message.content,
                   authorName: message.authorName,
                   mine: mine,
+                  receipt: _receipts.forMessage(message.seq),
+                  onVisible: mine
+                      ? null
+                      : () {
+                          if (mounted &&
+                              _appResumed &&
+                              ModalRoute.isCurrentOf(this.context) == true) {
+                            _receipts.markVisible(message.seq);
+                          }
+                        },
                   timeLabel: DateFormat.jm(context.dateLocale).format(sentAt),
                   dateDivider: dateDivider,
                   animate: _fresh.contains(message.id),

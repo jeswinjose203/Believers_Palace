@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import 'package:believers_palace/core/auth_provider.dart';
 import 'package:believers_palace/core/api_client.dart';
@@ -148,6 +149,10 @@ class _TestAuthNotifier extends AuthNotifier {
 }
 
 void main() {
+  final visibility = VisibilityDetectorController.instance;
+  final defaultInterval = visibility.updateInterval;
+  setUp(() => visibility.updateInterval = Duration.zero);
+  tearDown(() => visibility.updateInterval = defaultInterval);
   testWidgets('community info opens from chat and saves admin edits',
       (tester) async {
     final api = _CommunityApiService(communities: [

@@ -236,6 +236,7 @@ func New(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (http.Hand
 			protected.Get("/chat/preferences", chatTransport.ListPreferences)
 			protected.Get("/chat/joined-communities", chatTransport.ListJoinedCommunities)
 			protected.Put("/chat/preferences/{kind}/{roomId}", chatTransport.SetPreference(liveChat))
+			protected.Put("/chat/receipts/{kind}/{roomId}", chatTransport.GroupReceipts(liveChat))
 			protected.Post("/chat/push-devices", chatTransport.PushDevice(pushWorker != nil, false))
 			protected.Post("/chat/push-devices/remove", chatTransport.PushDevice(false, true))
 			protected.Mount("/users", userHandler.UserRoutes())

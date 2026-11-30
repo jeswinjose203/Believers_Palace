@@ -76,6 +76,21 @@ class ApiService {
         },
       );
 
+  Future<({int delivered, int read})> syncGroupChatReceipts(
+    String kind,
+    String roomId, {
+    required int delivered,
+    required int read,
+  }) =>
+      _client.put(
+        '/chat/receipts/$kind/$roomId',
+        (json) => (
+          delivered: json['deliveredThrough'] as int,
+          read: json['readThrough'] as int,
+        ),
+        body: {'deliveredThrough': delivered, 'readThrough': read},
+      );
+
   Future<Map<String, String>> listJoinedCommunityChats() => _client.get(
         '/chat/joined-communities',
         (json) => Map<String, String>.from(json['data'] as Map),
