@@ -4,6 +4,7 @@ on:
   push:
     branches: [release]
     tags: ['v*.*.*\+*']
+    paths-ignore: ['.github/workflows/release-apk.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -37,6 +38,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: frontend
 
       - name: Validate configuration and resolve version
         id: meta
@@ -57,11 +60,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          : "${API_BASE_URL:?Missing API_BASE_URL secret or variable in production environment}"
-          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64 secret in production environment}"
-          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS secret in production environment}"
-          : "${ANDROID_STORE_PASSWORD:?Missing ANDROID_STORE_PASSWORD secret in production environment}"
-          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD secret in production environment}"
+          missing=()
+          for setting in API_BASE_URL ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!setting}" ]]; then
+              missing+=("$setting")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing Production configuration: ${missing[*]}"
+            exit 1
+          fi
 
           python3 - <<'PY'
           import json
@@ -184,15 +192,24 @@ jobs:
           if build > 2100000000:
               sys.exit("Build number exceeds 2100000000.")
 
+          source_ref = f"refs/tags/{tag}^{{commit}}" if any(t == tag for _, _, t in all_tags) else "HEAD"
+          source_sha = subprocess.check_output(["git", "rev-parse", "--verify", source_ref], text=True).strip()
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"should_release={'true' if should_release else 'false'}\n")
               out.write(f"version={version}\n")
               out.write(f"build={build}\n")
               out.write(f"tag={tag}\n")
+              out.write(f"source_sha={source_sha}\n")
               out.write(f"prerelease={'true' if prerelease else 'false'}\n")
               out.write(f"api_base_url={api_url}\n")
           print(f"Resolved release: tag={tag}, version={version}, build={build}, prerelease={prerelease}, should_release={should_release}")
           PY
+
+      - name: Check out APK source commit
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          SOURCE_SHA: ${{ steps.meta.outputs.source_sha }}
+        run: git checkout --detach "$SOURCE_SHA"
 
       - name: Set up Java
         if: steps.meta.outputs.should_release == 'true'
@@ -386,8 +403,10 @@ jobs:
 
           certs=$("$apksigner_bin" verify --print-certs "$output")
           echo "$certs"
-          if grep -q "CN=Android Debug" <<<"$certs"; then
-            echo "APK is signed with an Android debug certificate." >&2
+          expected_cert=7546b1425a51ec3a7d9f5fde60bf3587e404aaeac9a146632c5d997ad514aa12
+          actual_certs=$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' <<<"$certs" | sort -u)
+          if [[ "$actual_certs" != "$expected_cert" ]]; then
+            echo "::error::The APK signing certificate does not match the published Android release."
             exit 1
           fi
 
@@ -412,11 +431,12 @@ jobs:
           APP_BUILD: ${{ steps.meta.outputs.build }}
           PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           APK_SHA256: ${{ steps.build.outputs.sha256 }}
+          SOURCE_SHA: ${{ steps.meta.outputs.source_sha }}
         run: |
           set -euo pipefail
           apk_path="frontend/build/app/outputs/flutter-apk/believers-palace.apk"
           notes=$(printf 'Android release v%s+%s\n\n- Commit: %s\n- Asset: `believers-palace.apk`\n- SHA-256: `%s`\n' \
-            "$APP_VERSION" "$APP_BUILD" "$GITHUB_SHA" "$APK_SHA256")
+            "$APP_VERSION" "$APP_BUILD" "$SOURCE_SHA" "$APK_SHA256")
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$apk_path" --clobber
@@ -428,7 +448,7 @@ jobs:
               flags+=(--latest)
             fi
             gh release create "$RELEASE_TAG" "$apk_path" \
-              --target "$GITHUB_SHA" \
+              --target "$SOURCE_SHA" \
               --title "$RELEASE_TAG" \
               --notes "$notes" \
               "${flags[@]}"
