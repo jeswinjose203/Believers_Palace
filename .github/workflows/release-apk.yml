@@ -245,7 +245,12 @@ jobs:
           # Preserve tracked AndroidManifest.xml, MainActivity.kt, and update_paths.xml.
           git -C .. archive "$SOURCE_SHA" frontend/android | tar -xf - -C ..
           flutter pub get
-          dart run flutter_launcher_icons
+          icon_config=$(mktemp --suffix=.yaml)
+          trap 'rm -f "$icon_config"' EXIT
+          awk '/^flutter_launcher_icons:/{icons=1; print; next} icons && /^[^[:space:]#]/{exit} icons{print}' pubspec.yaml \
+            | sed -e 's/^  ios: true$/  ios: false/' -e 's/^    generate: true$/    generate: false/' \
+            > "$icon_config"
+          dart run flutter_launcher_icons -f "$icon_config"
 
           python3 - <<'PY'
           from pathlib import Path
