@@ -19,6 +19,37 @@ class ApiService {
  
   ApiService(this._client);
 
+  Future<({String challenge, String phone})> startPasswordChange(String oldPassword) =>
+      _client.post(
+        '/users/me/password-change/start',
+        (json) => (challenge: json['challenge'] as String, phone: json['phone'] as String),
+        body: {'oldPassword': oldPassword},
+      );
+
+  Future<void> completePasswordChange({
+    required String challenge,
+    required String oldPassword,
+    required String newPassword,
+    required String firebaseIdToken,
+  }) =>
+      _client.postVoid('/users/me/password-change/complete', body: {
+        'challenge': challenge,
+        'oldPassword': oldPassword,
+        'newPassword': newPassword,
+        'firebaseIdToken': firebaseIdToken,
+      });
+
+  Future<bool> notificationsMuted() => _client.get(
+        '/users/me/notification-settings',
+        (json) => json['muted'] as bool,
+      );
+
+  Future<bool> setNotificationsMuted(bool muted) => _client.put(
+        '/users/me/notification-settings',
+        (json) => json['muted'] as bool,
+        body: {'muted': muted},
+      );
+
   Future<void> verifyAccountPhone(String phone, String token) =>
       _client.postVoid('/users/me/verify-phone', body: {
         'phone': phone,

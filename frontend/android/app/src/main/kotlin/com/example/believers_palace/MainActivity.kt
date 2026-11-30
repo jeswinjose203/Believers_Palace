@@ -16,6 +16,19 @@ import javax.net.ssl.HttpsURLConnection
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "believers_palace/app_settings")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "openPermissions") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    result.success(null)
+                } catch (error: Exception) {
+                    result.error("settings_unavailable", "Could not open app permissions", null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "believers_palace/android_update")
             .setMethodCallHandler { call, result ->
                 if (call.method != "install") {

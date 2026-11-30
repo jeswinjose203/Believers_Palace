@@ -210,7 +210,7 @@ class ChatNotificationService {
   Future<void> poll(
     String user,
     void Function(String title, String body) fallback, {
-    DateTime? notifySince,
+    bool notify = true,
   }) async {
     if (_busy) return;
     _busy = true;
@@ -308,8 +308,9 @@ class ChatNotificationService {
       for (final message in messages) {
         if (!current()) return;
         final enabledAt = prefs.getInt('$key.enabledAt') ?? 0;
-        if (message.senderId != user &&
-            (notifySince == null || !message.sentAt.isBefore(notifySince)) &&
+        if (notify &&
+            !CalendarNotificationService.instance.muted &&
+            message.senderId != user &&
             enabledAt >= 0 &&
             message.sentAt.millisecondsSinceEpoch >= enabledAt) {
           final title = targets[next]!;
@@ -322,7 +323,9 @@ class ChatNotificationService {
             debugPrint('Could not display a chat notification: $error');
           }
           if (!current()) return;
-          if (!shown) fallback(title, body);
+          if (!shown && !CalendarNotificationService.instance.muted) {
+            fallback(title, body);
+          }
         }
         await prefs.setInt('$key.cursor', message.seq);
       }

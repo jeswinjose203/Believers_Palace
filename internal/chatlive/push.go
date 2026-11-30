@@ -71,19 +71,34 @@ func (p *PushWorker) expand(ctx context.Context) (int64, error) {
 			FROM claimed j JOIN community_memberships cm ON cm.community_id=j.room_id AND cm.status='active'
 			WHERE j.kind='community' AND j.created_at > now()-interval '1 hour'
 			UNION ALL
-			SELECT j.*, pref.user_id
-			FROM claimed j JOIN chat_notification_preferences pref
-			  ON pref.kind='event' AND pref.room_id=j.room_id AND NOT pref.muted
+			SELECT j.*, u.id
+			FROM claimed j JOIN events e ON e.id=j.room_id
+			JOIN users u ON u.church_id=e.church_id OR EXISTS (
+			    SELECT 1 FROM event_registrations r WHERE r.event_id=e.id AND r.user_id=u.id)
 			WHERE j.kind='event' AND j.created_at > now()-interval '1 hour'
+			UNION ALL
+			SELECT j.*, p.user_id
+			FROM claimed j JOIN events e ON e.id=j.room_id
+			JOIN chat_notification_preferences p ON p.kind='event' AND p.room_id=j.room_id AND NOT p.muted
+			JOIN users u ON u.id=p.user_id
+			WHERE j.kind='event' AND j.created_at > now()-interval '1 hour'
+			  AND u.church_id IS DISTINCT FROM e.church_id AND NOT EXISTS (
+			    SELECT 1 FROM event_registrations r WHERE r.event_id=e.id AND r.user_id=u.id)
 			UNION ALL
 			SELECT j.*, CASE WHEN j.sender_id=t.user_a THEN t.user_b ELSE t.user_a END
 			FROM claimed j JOIN direct_threads t ON t.id=j.room_id AND j.sender_id IN (t.user_a,t.user_b)
 			WHERE j.kind='direct' AND j.created_at > now()-interval '1 hour'
+			UNION ALL
+			SELECT j.*, u.id
+			FROM claimed j JOIN users u ON u.church_id=j.room_id
+			WHERE j.kind IN ('announcement','church_event') AND j.created_at > now()-interval '1 hour'
 		), expanded AS (
 			INSERT INTO chat_push_deliveries (message_id, kind, room_id, user_id, token)
 			SELECT a.message_id, a.kind, a.room_id, a.recipient, d.token
 			FROM audience a JOIN chat_push_devices d ON d.user_id=a.recipient
+			JOIN users u ON u.id=a.recipient
 			WHERE d.updated_at > now()-interval '60 days'
+			  AND NOT u.notifications_muted
 			  AND a.sender_id IS DISTINCT FROM a.recipient
 		)
 		DELETE FROM chat_push_jobs USING claimed WHERE chat_push_jobs.message_id=claimed.message_id`)
@@ -136,6 +151,7 @@ func (p *PushWorker) eligible(ctx context.Context, d delivery) (bool, error) {
 		SELECT EXISTS (
 			SELECT 1 FROM users u JOIN chat_push_devices d ON d.user_id=u.id
 			WHERE u.id=$1 AND d.token=$2
+			  AND NOT u.notifications_muted
 			  AND NOT EXISTS (SELECT 1 FROM chat_notification_preferences p
 				WHERE p.user_id=u.id AND p.kind=$3 AND p.room_id=$4 AND p.muted)
 			  AND (
@@ -154,6 +170,12 @@ func (p *PushWorker) eligible(ctx context.Context, d delivery) (bool, error) {
 					WHERE m.push_id=$5 AND t.id=$4 AND u.id IN (t.user_a,t.user_b)
 						AND m.sender_id<>u.id
 						AND m.seq>CASE WHEN u.id=t.user_a THEN t.hidden_a ELSE t.hidden_b END))
+				OR
+				($3='announcement' AND u.church_id=$4 AND EXISTS (
+					SELECT 1 FROM announcements WHERE id=$5 AND church_id=$4))
+				OR
+				($3='church_event' AND u.church_id=$4 AND EXISTS (
+					SELECT 1 FROM events WHERE id=$5 AND church_id=$4))
 			  )
 		)`, d.userID, d.token, d.kind, d.roomID, d.messageID).Scan(&allowed)
 	return allowed, err
@@ -184,11 +206,16 @@ func (p *PushWorker) send(ctx context.Context, d delivery) (retry, unregister bo
 	body := "New chat message"
 	android := map[string]any{"tag": d.messageID, "channel_id": "chat_messages"}
 	apns := map[string]any{"headers": map[string]string{"apns-collapse-id": d.messageID}}
-	if d.kind == "direct" {
+	switch d.kind {
+	case "direct":
 		body = "New direct message"
-		android["default_sound"] = true
-		apns["payload"] = map[string]any{"aps": map[string]string{"sound": "default"}}
+	case "announcement":
+		body = "New church announcement"
+	case "church_event":
+		body = "New church event"
 	}
+	android["default_sound"] = true
+	apns["payload"] = map[string]any{"aps": map[string]string{"sound": "default"}}
 	payload, _ := json.Marshal(map[string]any{"message": map[string]any{
 		"fid":          d.token,
 		"notification": map[string]string{"title": "Believers Palace", "body": body},
