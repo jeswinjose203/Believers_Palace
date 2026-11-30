@@ -44,6 +44,10 @@ func (h *Handler) UserRoutes() chi.Router {
 	r.Get("/me", h.getMe)
 	r.Put("/me", h.updateMe)
 	r.Post("/me/verify-phone", h.verifyPhone)
+	r.Post("/me/password-change/start", h.startPasswordChange)
+	r.Post("/me/password-change/complete", h.completePasswordChange)
+	r.Get("/me/notification-settings", h.getNotificationSettings)
+	r.Put("/me/notification-settings", h.setNotificationSettings)
 	r.Post("/logout-all", h.logoutAll)
 	// Update role: super_admin only.
 	r.With(auth.RequireRole(auth.RoleSuperAdmin)).Patch("/{userId}/role", h.updateRole)

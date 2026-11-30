@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/app_locale.dart';
 import '../core/auth_provider.dart';
 import '../services/calendar_reminder_sync.dart';
+import '../services/calendar_notification_service.dart';
 import '../services/chat_notification_service.dart';
 import '../services/chat_push_service.dart';
+import '../services/notification_settings.dart';
 import 'admin_users_screen.dart';
 import 'communities_screen.dart';
 import 'social_screen.dart';
@@ -47,6 +49,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      ref.invalidate(notificationSettingsProvider);
       _syncReminders();
       _startChatPush();
       _startChatNotifications();
@@ -57,7 +60,6 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
   void _startChatNotifications() {
     _chatTimer?.cancel();
-    final foregroundStarted = DateTime.now();
     _chatTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       final user = ref.read(authProvider).user;
       if (user == null) return;
@@ -68,9 +70,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
               content: Text('$title\n$body',
                   maxLines: 3, overflow: TextOverflow.ellipsis)),
         );
-      },
-          notifySince:
-              ref.read(chatPushProvider).registered ? foregroundStarted : null);
+      }, notify: !ref.read(chatPushProvider).registered);
     });
   }
 
@@ -87,12 +87,28 @@ class _MainScreenState extends ConsumerState<MainScreen>
   }
 
   Future<void> _syncReminders() async {
-    if (!ref.read(authProvider).isAuthenticated) return;
-    await syncCalendarReminders(ref);
+    if (!mounted || !ref.read(authProvider).isAuthenticated) return;
+    try {
+      final muted = await ref.read(notificationSettingsProvider.future);
+      if (!mounted || !ref.read(authProvider).isAuthenticated) return;
+      await CalendarNotificationService.instance.setMuted(muted);
+      if (!muted && mounted) await syncCalendarReminders(ref);
+    } catch (error) {
+      debugPrint('Could not sync calendar reminders: ${error.runtimeType}');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(notificationSettingsProvider, (previous, next) {
+      final muted = next.asData?.value;
+      if (muted == null) return;
+      if (muted) ScaffoldMessenger.of(context).clearSnackBars();
+      final wasMuted = previous?.valueOrNull;
+      if (wasMuted != null && wasMuted != muted) {
+        unawaited(_syncReminders());
+      }
+    });
     ref.listen(
       authProvider.select((state) => state.user?.id),
       (_, next) {

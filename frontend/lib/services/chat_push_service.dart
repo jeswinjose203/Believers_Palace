@@ -58,13 +58,16 @@ class ChatPushService {
       }
       final android = FlutterLocalNotificationsPlugin()
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
-      await android?.createNotificationChannel(const AndroidNotificationChannel(
-        'chat_messages',
-        'Chat messages',
-        importance: Importance.high,
-        playSound: true,
-      ));
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      await android?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          'chat_messages',
+          'Chat messages',
+          importance: Importance.high,
+          playSound: true,
+        ),
+      );
       await _refresh?.cancel();
       await _foreground?.cancel();
       if (_userId != userId) return;
@@ -72,8 +75,16 @@ class ChatPushService {
         unawaited(_register(userId, token));
       });
       _foreground = FirebaseMessaging.onMessage.listen((message) {
-        if (_userId == userId && message.data['kind'] == 'direct') {
-          unawaited(_showDirectNotification());
+        if (_userId != userId) return;
+        final body = switch (message.data['kind']) {
+          'direct' => 'New direct message',
+          'community' || 'event' => 'New chat message',
+          'announcement' => 'New church announcement',
+          'church_event' => 'New church event',
+          _ => null,
+        };
+        if (body != null) {
+          unawaited(_showNotification(body));
         }
       });
       await messaging.register();
@@ -84,12 +95,14 @@ class ChatPushService {
     }
   }
 
-  Future<void> _showDirectNotification() async {
+  Future<void> _showNotification(String body) async {
     try {
-      await CalendarNotificationService.instance
-          .showChatMessage('Believers Palace', 'New direct message');
+      await CalendarNotificationService.instance.showChatMessage(
+        'Believers Palace',
+        body,
+      );
     } catch (error) {
-      debugPrint('Could not display a direct message notification: $error');
+      debugPrint('Could not display a push notification: $error');
     }
   }
 

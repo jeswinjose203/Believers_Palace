@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import '../l10n/app_locale.dart';
 import '../screens/social_post.dart' show SharedPostMessage;
+import '../services/group_chat_receipts.dart';
 
 enum ChatSendStatus { sent, sending, failed }
 
@@ -12,6 +14,8 @@ class GroupChatBubble extends StatelessWidget {
   final String timeLabel;
   final String? dateDivider;
   final ChatSendStatus status;
+  final ChatReceipt receipt;
+  final VoidCallback? onVisible;
   final bool animate;
   final bool groupedWithPrevious;
   final VoidCallback? onRetry;
@@ -26,6 +30,8 @@ class GroupChatBubble extends StatelessWidget {
     required this.timeLabel,
     this.dateDivider,
     this.status = ChatSendStatus.sent,
+    this.receipt = ChatReceipt.sent,
+    this.onVisible,
     this.animate = false,
     this.groupedWithPrevious = false,
     this.onRetry,
@@ -42,7 +48,7 @@ class GroupChatBubble extends StatelessWidget {
         : mine
             ? scheme.primaryContainer
             : scheme.surfaceContainerHighest;
-    final bubble = Align(
+    Widget bubble = Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -126,7 +132,20 @@ class GroupChatBubble extends StatelessWidget {
                               size: 14, color: scheme.error),
                         ] else if (mine) ...[
                           const SizedBox(width: 4),
-                          Icon(Icons.check, size: 14, color: scheme.outline),
+                          Icon(
+                            receipt == ChatReceipt.sent
+                                ? Icons.check
+                                : Icons.done_all,
+                            size: 14,
+                            color: receipt == ChatReceipt.read
+                                ? Colors.green.shade700
+                                : scheme.outline,
+                            semanticLabel: context.tr(switch (receipt) {
+                              ChatReceipt.sent => 'Sent',
+                              ChatReceipt.delivered => 'Delivered',
+                              ChatReceipt.read => 'Seen',
+                            }),
+                          ),
                         ],
                         if (onDelete != null) ...[
                           const SizedBox(width: 6),
@@ -147,6 +166,17 @@ class GroupChatBubble extends StatelessWidget {
       ),
     );
 
+    if (onVisible case final callback?) {
+      bubble = VisibilityDetector(
+        key: ValueKey(('group-chat-receipt', key)),
+        onVisibilityChanged: (info) {
+          if (info.visibleFraction >= 0.5 || info.visibleBounds.height >= 48) {
+            callback();
+          }
+        },
+        child: bubble,
+      );
+    }
     final message = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
