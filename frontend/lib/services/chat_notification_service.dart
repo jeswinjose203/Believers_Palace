@@ -210,7 +210,7 @@ class ChatNotificationService {
   Future<void> poll(
     String user,
     void Function(String title, String body) fallback, {
-    DateTime? notifySince,
+    bool notify = true,
   }) async {
     if (_busy) return;
     _busy = true;
@@ -286,6 +286,12 @@ class ChatNotificationService {
         return;
       }
       if (!current()) return;
+      final latestIncoming = messages.reversed
+          .where((message) => message.senderId != user)
+          .firstOrNull;
+      if (latestIncoming != null) {
+        unawaited(_recordDelivery(next.kind, next.id, latestIncoming.seq));
+      }
       if (cursor == null) {
         await prefs.setInt('$key.cursor', messages.lastOrNull?.seq ?? 0);
         if (current() && next.kind == ChatKind.community) {
@@ -308,8 +314,9 @@ class ChatNotificationService {
       for (final message in messages) {
         if (!current()) return;
         final enabledAt = prefs.getInt('$key.enabledAt') ?? 0;
-        if (message.senderId != user &&
-            (notifySince == null || !message.sentAt.isBefore(notifySince)) &&
+        if (notify &&
+            !CalendarNotificationService.instance.muted &&
+            message.senderId != user &&
             enabledAt >= 0 &&
             message.sentAt.millisecondsSinceEpoch >= enabledAt) {
           final title = targets[next]!;
@@ -322,7 +329,9 @@ class ChatNotificationService {
             debugPrint('Could not display a chat notification: $error');
           }
           if (!current()) return;
-          if (!shown) fallback(title, body);
+          if (!shown && !CalendarNotificationService.instance.muted) {
+            fallback(title, body);
+          }
         }
         await prefs.setInt('$key.cursor', message.seq);
       }
@@ -334,6 +343,16 @@ class ChatNotificationService {
       debugPrint('Could not check for chat notifications: $error');
     } finally {
       _busy = false;
+    }
+  }
+
+  Future<void> _recordDelivery(ChatKind kind, String roomId, int seq) async {
+    try {
+      await _api.syncGroupChatReceipts(
+        kind.name, roomId, delivered: seq, read: 0,
+      );
+    } catch (_) {
+      // The chat screen also acknowledges delivery when it loads messages.
     }
   }
 

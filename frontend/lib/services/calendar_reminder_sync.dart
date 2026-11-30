@@ -23,6 +23,7 @@ void showCalendarReminderPermissionHint(
   BuildContext context,
   CalendarNotificationSyncResult result,
 ) {
+  if (result.muted) return;
   if (result.ready && result.scheduled > 0) return;
   final parts = <String>[];
   if (!result.notificationsGranted) {

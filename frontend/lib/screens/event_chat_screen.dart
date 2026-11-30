@@ -12,6 +12,7 @@ import '../models/models.dart';
 import '../services/api_service.dart';
 import '../services/chat_live_service.dart';
 import '../services/chat_notification_service.dart';
+import '../services/group_chat_receipts.dart';
 import '../widgets/chat_notification_button.dart';
 import '../widgets/group_chat_bubble.dart';
 import '../widgets/user_error.dart';
@@ -74,6 +75,9 @@ class _EventChatScreenState extends ConsumerState<EventChatScreen>
   bool _live = false;
   bool _catchUp = false;
   int _syncedSeq = 0;
+  late final _receipts = GroupChatReceipts(_api, 'event', widget.event.id, () {
+    if (mounted) setState(() {});
+  });
 
   @override
   void initState() {
@@ -85,6 +89,7 @@ class _EventChatScreenState extends ConsumerState<EventChatScreen>
 
   @override
   void dispose() {
+    _receipts.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _stopWatchingMessages();
@@ -164,6 +169,7 @@ class _EventChatScreenState extends ConsumerState<EventChatScreen>
       });
       _watchMessages();
       _scheduleNext();
+      _receipts.refresh(_syncedSeq);
       if (user != null && ref.read(authProvider).user?.id == user.id) {
         try {
           await ref.read(chatNotificationServiceProvider).followEvent(
@@ -262,6 +268,7 @@ class _EventChatScreenState extends ConsumerState<EventChatScreen>
         }
       });
       if (hasMore) _catchUp = true;
+      _receipts.refresh(_syncedSeq);
     } catch (e) {
       if (!mounted) return;
       if (_handleNotRegistered(e)) return;
@@ -516,6 +523,16 @@ class _EventChatScreenState extends ConsumerState<EventChatScreen>
               content: m.content,
               authorName: m.authorName,
               mine: me != null && m.userId == me.id,
+              receipt: _receipts.forMessage(m.seq),
+              onVisible: me == null || m.userId == me.id
+                  ? null
+                  : () {
+                      if (mounted &&
+                          _appResumed &&
+                          ModalRoute.isCurrentOf(this.context) == true) {
+                        _receipts.markVisible(m.seq);
+                      }
+                    },
               timeLabel: timeFmt.format(sentAt),
               dateDivider: dateDivider,
               animate: _fresh.contains(m.id),

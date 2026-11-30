@@ -11,11 +11,13 @@ class CalendarNotificationSyncResult {
   final int scheduled;
   final bool notificationsGranted;
   final bool exactAlarmsGranted;
+  final bool muted;
 
   const CalendarNotificationSyncResult({
     required this.scheduled,
     required this.notificationsGranted,
     required this.exactAlarmsGranted,
+    this.muted = false,
   });
 
   bool get ready => notificationsGranted && exactAlarmsGranted;
@@ -25,8 +27,11 @@ class CalendarNotificationService {
   CalendarNotificationService._();
   static final instance = CalendarNotificationService._();
 
-  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
   bool _ready = false;
+  bool _muted = false;
+  bool get muted => _muted;
   static const _taskIdBase = 100000;
   int _chatId = 1000000000;
 
@@ -50,12 +55,15 @@ class CalendarNotificationService {
 
   Future<({bool notifications, bool exactAlarms})> ensurePermissions() async {
     if (!_ready) await init();
-    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final androidImpl = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     bool notifications = true;
     bool exact = true;
     if (androidImpl != null) {
-      notifications = await androidImpl.requestNotificationsPermission() ?? true;
+      notifications =
+          await androidImpl.requestNotificationsPermission() ?? true;
       exact = await androidImpl.requestExactAlarmsPermission() ?? true;
       if (!exact) {
         final can = await androidImpl.canScheduleExactNotifications();
@@ -69,6 +77,14 @@ class CalendarNotificationService {
     required List<PersonalCalendarEvent> events,
     required List<CalendarTask> tasks,
   }) async {
+    if (_muted) {
+      return const CalendarNotificationSyncResult(
+        scheduled: 0,
+        notificationsGranted: true,
+        exactAlarmsGranted: true,
+        muted: true,
+      );
+    }
     if (!_ready) await init();
     final perms = await ensurePermissions();
     for (final reminder in await _plugin.pendingNotificationRequests()) {
@@ -77,10 +93,12 @@ class CalendarNotificationService {
     var scheduled = 0;
     scheduled += await _scheduleEvents(events, exactAlarms: perms.exactAlarms);
     scheduled += await _scheduleTasks(tasks, exactAlarms: perms.exactAlarms);
+    if (_muted) await _plugin.cancelAll();
     return CalendarNotificationSyncResult(
-      scheduled: scheduled,
+      scheduled: _muted ? 0 : scheduled,
       notificationsGranted: perms.notifications,
       exactAlarmsGranted: perms.exactAlarms,
+      muted: _muted,
     );
   }
 
@@ -94,17 +112,38 @@ class CalendarNotificationService {
     await _plugin.cancelAll();
   }
 
+  Future<void> setMuted(bool muted) async {
+    if (_muted == muted) return;
+    _muted = muted;
+    if (muted &&
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      if (!_ready) await init();
+      await _plugin.cancelAll();
+    }
+  }
+
   Future<bool> showChatMessage(String title, String body) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    if (_muted ||
+        kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS))
+      return false;
     if (!_ready) await init();
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    if (await android?.areNotificationsEnabled() != true) return false;
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android != null && await android.areNotificationsEnabled() != true)
+      return false;
+    if (_muted) return false;
     await _plugin.show(
       _chatId++,
       title,
       body,
       const NotificationDetails(
+        iOS: DarwinNotificationDetails(),
         android: AndroidNotificationDetails(
           'chat_messages',
           'Chat messages',
@@ -139,6 +178,7 @@ class CalendarNotificationService {
     const mode = AndroidScheduleMode.exactAllowWhileIdle;
 
     for (final e in events) {
+      if (_muted) break;
       if (e.reminderMinutes.isEmpty) continue;
       final startIst = _eventStartIst(e);
       if (startIst.isBefore(now.subtract(const Duration(hours: 1))) ||
@@ -146,6 +186,7 @@ class CalendarNotificationService {
         continue;
       }
       for (final mins in e.reminderMinutes) {
+        if (_muted) break;
         final at = startIst.subtract(Duration(minutes: mins));
         if (!at.isAfter(now)) continue;
         final body = mins == 0
@@ -200,6 +241,7 @@ class CalendarNotificationService {
     const mode = AndroidScheduleMode.exactAllowWhileIdle;
 
     for (final t in tasks) {
+      if (_muted) break;
       if (t.completed) continue;
       final dueIst = tz.TZDateTime.from(t.dueDate, _ist);
       if (!dueIst.isAfter(now) || dueIst.isAfter(horizon)) continue;
