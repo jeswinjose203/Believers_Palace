@@ -567,6 +567,15 @@ const malayalam = <String, String>{
   'Send link': 'ലിങ്ക് അയയ്ക്കുക',
   'Send message': 'സന്ദേശം അയയ്ക്കുക',
   'Send verification code': 'സ്ഥിരീകരണ കോഡ് അയയ്ക്കുക',
+  'Verify code': 'കോഡ് സ്ഥിരീകരിക്കുക',
+  'Change email or number': 'ഇമെയിൽ അല്ലെങ്കിൽ നമ്പർ മാറ്റുക',
+  'Continue to reset your password.': 'പാസ്‌വേഡ് പുനഃക്രമീകരിക്കാൻ തുടരുക.',
+  'Enter your account email and verified mobile number to receive a code by SMS.':
+      'എസ്എംഎസ് വഴി കോഡ് ലഭിക്കാൻ അക്കൗണ്ടിലെ ഇമെയിലും സ്ഥിരീകരിച്ച മൊബൈൽ നമ്പറും നൽകുക.',
+  'Enter the email and verified mobile number registered to your account.':
+      'അക്കൗണ്ടിൽ രജിസ്റ്റർ ചെയ്ത ഇമെയിലും സ്ഥിരീകരിച്ച മൊബൈൽ നമ്പറും നൽകുക.',
+  'Could not verify the code. Try again.':
+      'കോഡ് സ്ഥിരീകരിക്കാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക.',
   'Send': 'അയയ്ക്കുക',
   'Sending...': 'അയയ്ക്കുന്നു…',
   'Sent': 'അയച്ചു',

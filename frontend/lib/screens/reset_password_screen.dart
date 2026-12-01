@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,13 +7,11 @@ import '../l10n/app_locale.dart';
 import '../services/api_service.dart';
 import '../widgets/user_error.dart';
 
-/// Completes a password reset: the user supplies the token they received plus a
-/// new password. On success all existing sessions are invalidated server-side,
-/// so the user is returned to the login screen to sign in again.
+/// Lets the user choose a new password after verifying their mobile number.
 class ResetPasswordScreen extends ConsumerStatefulWidget {
-  final String? email;
+  final String token;
 
-  const ResetPasswordScreen({super.key, this.email});
+  const ResetPasswordScreen({super.key, required this.token});
 
   @override
   ConsumerState<ResetPasswordScreen> createState() =>
@@ -19,7 +19,6 @@ class ResetPasswordScreen extends ConsumerStatefulWidget {
 }
 
 class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
-  final _token = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   bool _loading = false;
@@ -27,22 +26,22 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
 
   @override
   void dispose() {
-    _token.dispose();
     _password.dispose();
     _confirm.dispose();
     super.dispose();
   }
 
   String? _validate() {
-    if (_token.text.trim().isEmpty) return 'Reset token is required.';
-    if (_password.text.length < 8) {
-      return 'Password must be at least 8 characters.';
+    final passwordBytes = utf8.encode(_password.text).length;
+    if (passwordBytes < 8 || passwordBytes > 72) {
+      return 'Password must be between 8 and 72 bytes.';
     }
     if (_password.text != _confirm.text) return 'Passwords do not match.';
     return null;
   }
 
   Future<void> _submit() async {
+    if (_loading) return;
     final validationError = _validate();
     if (validationError != null) {
       setState(() => _error = validationError);
@@ -56,15 +55,14 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     try {
       await ref
           .read(apiServiceProvider)
-          .resetPassword(_token.text.trim(), _password.text);
+          .resetPassword(widget.token, _password.text);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.tr('Password updated. Please log in.'))),
       );
-      // Pop back to the login screen (root of the auth stack).
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      Navigator.of(context).pop(true);
     } catch (e) {
-      setState(() => _error = userErrorMessage(e));
+      if (mounted) setState(() => _error = userErrorMessage(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -79,35 +77,28 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
           padding: const EdgeInsets.all(24.0),
           child: ListView(
             children: [
-              if (widget.email != null && widget.email!.isNotEmpty) ...[
-                Text(context.tr('Resetting password for {0}', [widget.email])),
-                const SizedBox(height: 16),
-              ],
-              TextField(
-                controller: _token,
-                decoration: InputDecoration(labelText: context.tr('Reset token')),
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 12),
               TextField(
                 controller: _password,
-                decoration:
-                    InputDecoration(labelText: context.tr('New password (min 8)')),
+                enabled: !_loading,
+                decoration: InputDecoration(
+                    labelText: context.tr('New password (min 8)')),
                 obscureText: true,
                 textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _confirm,
-                decoration:
-                    InputDecoration(labelText: context.tr('Confirm new password')),
+                enabled: !_loading,
+                decoration: InputDecoration(
+                    labelText: context.tr('Confirm new password')),
                 obscureText: true,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 12),
-                Text(context.tr(_error!), style: const TextStyle(color: Colors.red)),
+                Text(context.tr(_error!),
+                    style: const TextStyle(color: Colors.red)),
               ],
               const SizedBox(height: 24),
               ElevatedButton(
