@@ -157,7 +157,8 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
     final user = ref.watch(authProvider).user;
     final canManage = _canManage(user);
     final canManageContent = _canManageContent(user);
-    final canBook = user?.role != 'super_admin';
+    final canBook = user?.role != 'super_admin' &&
+        !(user?.role == 'church_admin' && user?.churchId == widget.church.id);
 
     return Scaffold(
       backgroundColor: Colors.white,
