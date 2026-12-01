@@ -10,11 +10,18 @@ import '../l10n/app_locale.dart';
 import '../core/api_client.dart';
 import '../core/auth_provider.dart';
 import '../core/firebase_app_config.dart';
+import '../services/api_service.dart';
+import 'reset_password_screen.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
-  const SignupScreen({super.key, this.verifyingExistingAccount = false});
+  const SignupScreen({
+    super.key,
+    this.verifyingExistingAccount = false,
+    this.recoveringPassword = false,
+  });
 
   final bool verifyingExistingAccount;
+  final bool recoveringPassword;
 
   @override
   ConsumerState<SignupScreen> createState() => _SignupScreenState();
@@ -77,7 +84,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
     final password = _passwordController.text;
     final rePassword = _rePasswordController.text;
 
-    if (!widget.verifyingExistingAccount) {
+    if (widget.recoveringPassword &&
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+      setState(() => _error = 'Enter a valid email address.');
+      return;
+    }
+    if (!widget.verifyingExistingAccount && !widget.recoveringPassword) {
       if (name.isEmpty ||
           mobile.isEmpty ||
           email.isEmpty ||
@@ -107,18 +119,17 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       }
     }
     final phoneInput = mobile.replaceAll(RegExp(r'[ ()-]'), '');
-    final countryCode = _countryCodeController.text
-        .trim()
-        .replaceAll(RegExp(r'[ ()-]'), '');
-    final phone = phoneInput.startsWith('+')
-        ? phoneInput
-        : '$countryCode$phoneInput';
+    final countryCode =
+        _countryCodeController.text.trim().replaceAll(RegExp(r'[ ()-]'), '');
+    final phone =
+        phoneInput.startsWith('+') ? phoneInput : '$countryCode$phoneInput';
     if (!RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(phone)) {
       setState(
           () => _error = 'Include the country code, such as +919876543210.');
       return;
     }
-    if (_destination == phone &&
+    if (!widget.recoveringPassword &&
+        _destination == phone &&
         (_verificationId != null ||
             _automaticCredential != null ||
             _firebaseIdToken != null)) {
@@ -156,6 +167,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       _notice = null;
     });
     try {
+      if (widget.recoveringPassword) {
+        await ref.read(apiServiceProvider).startPhoneRecovery(
+              _emailController.text.trim(),
+              phone,
+            );
+      }
+      if (!mounted) return;
       final auth = await _firebaseAuth();
       if (!mounted) return;
       await auth
@@ -275,6 +293,23 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
         }
       }
       if (!mounted) return;
+      if (widget.recoveringPassword) {
+        final token = await ref.read(apiServiceProvider).verifyPhoneRecovery(
+              _emailController.text.trim(),
+              _destination!,
+              _firebaseIdToken!,
+            );
+        if (!mounted) return;
+        setState(() {
+          _firebaseIdToken = null;
+          _expiresAt = DateTime.now();
+        });
+        final updated = await navigator.push<bool>(
+          MaterialPageRoute(builder: (_) => ResetPasswordScreen(token: token)),
+        );
+        if (updated == true && mounted) navigator.pop();
+        return;
+      }
       final auth = ref.read(authProvider.notifier);
       if (widget.verifyingExistingAccount) {
         await auth.verifyPhone(_destination!, _firebaseIdToken!);
@@ -307,8 +342,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
           _firebaseIdToken = null;
           _expiresAt = DateTime.now();
         }
-        _error = _message(e,
-            'Could not confirm signup. Try again, or sign in if your account was created.');
+        _error = _message(
+          e,
+          widget.recoveringPassword
+              ? 'Could not verify the code. Try again.'
+              : 'Could not confirm signup. Try again, or sign in if your account was created.',
+        );
       });
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -381,10 +420,19 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                 children: [
                   Text(
                       _firebaseIdToken != null
-                          ? context.tr('{0} is verified. Continue to create your account.', [_destination])
+                          ? widget.recoveringPassword
+                              ? context.tr('Continue to reset your password.')
+                              : context.tr(
+                                  '{0} is verified. Continue to create your account.',
+                                  [
+                                      _destination
+                                    ])
                           : _automaticCredential != null
-                              ? context.tr('Your code was detected for {0}.', [_destination])
-                              : context.tr('Enter the six-digit code sent to {0}.', [_destination]),
+                              ? context.tr('Your code was detected for {0}.',
+                                  [_destination])
+                              : context.tr(
+                                  'Enter the six-digit code sent to {0}.',
+                                  [_destination]),
                       style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 20),
                   if (_firebaseIdToken == null && _verificationId != null)
@@ -413,9 +461,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                       child: Semantics(
                         liveRegion: true,
                         child: Text(
-                          _error ??
-                              (_expired
-                                  ? context.tr('This code has expired. Request another code.')
+                          _error != null
+                              ? context.tr(_error!)
+                              : (_expired
+                                  ? context.tr(
+                                      'This code has expired. Request another code.')
                                   : context.tr(_notice!)),
                           style: TextStyle(
                             color: _error != null || _expired
@@ -429,9 +479,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                     onPressed: _loading || _expired || _attemptsExhausted
                         ? null
                         : _verify,
-                    child: Text(widget.verifyingExistingAccount
-                        ? context.tr('Verify phone')
-                        : context.tr('Verify and create account')),
+                    child: Text(widget.recoveringPassword
+                        ? context.tr('Verify code')
+                        : widget.verifyingExistingAccount
+                            ? context.tr('Verify phone')
+                            : context.tr('Verify and create account')),
                   ),
                   TextButton(
                     onPressed: _loading || resendSeconds > 0
@@ -443,9 +495,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                   ),
                   OutlinedButton(
                     onPressed: _loading ? null : _backToSignup,
-                    child: Text(widget.verifyingExistingAccount
-                        ? context.tr('Change number')
-                        : context.tr('Back to signup')),
+                    child: Text(widget.recoveringPassword
+                        ? context.tr('Change email or number')
+                        : widget.verifyingExistingAccount
+                            ? context.tr('Change number')
+                            : context.tr('Back to signup')),
                   ),
                 ],
               ),
@@ -465,7 +519,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
       },
       child: _verifying
           ? _verificationScreen()
-          : widget.verifyingExistingAccount
+          : widget.verifyingExistingAccount || widget.recoveringPassword
               ? _phoneForm()
               : _signupForm(),
     );
@@ -503,10 +557,28 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
   }
 
   Widget _phoneForm() => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Verify mobile number'))),
+        appBar: AppBar(
+          title: Text(context.tr(widget.recoveringPassword
+              ? 'Forgot Password'
+              : 'Verify mobile number')),
+        ),
         body: ListView(
           padding: const EdgeInsets.all(24),
           children: [
+            if (widget.recoveringPassword) ...[
+              Text(context.tr(
+                  'Enter your account email and verified mobile number to receive a code by SMS.')),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _emailController,
+                enabled: !_loading,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: context.tr('Email')),
+              ),
+              const SizedBox(height: 16),
+            ],
             TextField(
               controller: _mobileController,
               enabled: !_loading,
@@ -514,7 +586,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
               autofillHints: const [AutofillHints.telephoneNumber],
               decoration: InputDecoration(
                 labelText: context.tr('Mobile number with country code'),
-                errorText: _error,
+                errorText: _error == null ? null : context.tr(_error!),
               ),
             ),
             const SizedBox(height: 16),
@@ -684,7 +756,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                                 minWidth: 32,
                                 minHeight: 32,
                               ),
-                              tooltip: _showPassword ? 'Hide password' : 'Show password',
+                              tooltip: _showPassword
+                                  ? 'Hide password'
+                                  : 'Show password',
                               onPressed: () => setState(
                                   () => _showPassword = !_showPassword),
                               icon: Icon(

@@ -30,6 +30,8 @@ func (h *Handler) AuthRoutes() chi.Router {
 	r.Post("/refresh", h.refresh)
 	r.Post("/logout", h.logout)
 	r.Post("/forgot-password", h.forgotPassword)
+	r.Post("/password-recovery/phone", h.startPhoneRecovery)
+	r.Post("/password-recovery/phone/verify", h.verifyPhoneRecovery)
 	r.Post("/reset-password", h.resetPassword)
 	return r
 }

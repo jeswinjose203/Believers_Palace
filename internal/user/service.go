@@ -260,24 +260,15 @@ func (s *Service) ResetPassword(ctx context.Context, in ResetPasswordInput) erro
 	if strings.TrimSpace(in.Token) == "" {
 		return invalid("token is required")
 	}
-	if len(in.NewPassword) < 8 {
-		return invalid("password must be at least 8 characters")
-	}
-
-	userID, err := s.repo.ConsumePasswordResetToken(ctx, auth.HashToken(in.Token))
-	if err != nil {
-		return err
+	if len(in.NewPassword) < 8 || len(in.NewPassword) > 72 {
+		return invalid("Password must be between 8 and 72 bytes.")
 	}
 
 	hash, err := auth.HashPassword(in.NewPassword)
 	if err != nil {
 		return err
 	}
-	if err := s.repo.UpdatePassword(ctx, userID, hash); err != nil {
-		return err
-	}
-	// Invalidate existing sessions after a password change.
-	return s.repo.RevokeAllRefreshTokens(ctx, userID)
+	return s.repo.resetPassword(ctx, auth.HashToken(in.Token), hash)
 }
 
 func (s *Service) authResponse(ctx context.Context, u *User) (*AuthResponse, error) {
