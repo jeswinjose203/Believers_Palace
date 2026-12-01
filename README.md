@@ -609,6 +609,25 @@ verified APK as believers-palace.apk. Keep the build number after the plus sign
 strictly increasing. Use published stable releases for Android and leave
 previews as prereleases. The page shows the download once the APK is uploaded.
 
+### Automated APK release workflow
+
+`.github/workflows/release-apk.yml` builds, signs, verifies, and publishes
+`believers-palace.apk` to GitHub Releases automatically on pushes to `release`
+(auto-incrementing the build number from the latest `v*.*.*+*` tag), on pushes
+of `v*.*.*+*` tags, or via **Actions → Build and release Android APK → Run workflow**.
+
+Configure these secrets in the GitHub `production` environment before running it:
+
+- `API_BASE_URL` (secret or variable): public HTTPS API URL (e.g. `https://YOUR_API_DOMAIN/api`)
+- `ANDROID_KEYSTORE_BASE64`: base64-encoded Android release keystore (`base64 -w0 release.keystore`)
+- `ANDROID_KEY_ALIAS`: signing key alias inside the keystore
+- `ANDROID_STORE_PASSWORD` and `ANDROID_KEY_PASSWORD`: keystore and key passwords
+- Firebase config (optional, for push notifications and phone auth): either
+  `GOOGLE_SERVICES_JSON_BASE64` (base64-encoded `google-services.json`), or all four of
+  `FCM_PROJECT_ID`, `FCM_SENDER_ID`, `FCM_API_KEY`, and `FCM_ANDROID_APP_ID`.
+
+### Local manual APK build
+
 Build a universal APK from the configured Flutter Android checkout with
 frontend/tools/build-android-release.ps1. Pass Version, Build, ApiUrl,
 Keystore, KeyAlias, and the Android SDK apksigner path. Supply Firebase public

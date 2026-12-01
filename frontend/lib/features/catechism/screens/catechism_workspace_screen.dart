@@ -341,6 +341,18 @@ class _CatechismWorkspaceScreenState
     }
   }
 
+  void _openStudentHistory(_Row student) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _StudentHistoryScreen(
+          classId: widget.classId,
+          studentId: student['id'] as String,
+          name: student['name'] as String,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
@@ -481,56 +493,60 @@ class _CatechismWorkspaceScreenState
             )),
         ],
         if (canRegister || canTeach || students.isNotEmpty) ...[
-          ListTile(title: Text(context.tr('Students'))),
+          ListTile(
+              title: Text(context.tr(canTeach || canRegister
+                  ? 'Students'
+                  : 'My enrolled students'))),
           if (students.isEmpty)
             ListTile(subtitle: Text(context.tr('No registered students'))),
           for (final student in students.take(_pageSize))
-            ExpansionTile(
-              title: Text(student['name'] as String),
-              children: [
-                if (canTeach)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      OutlinedButton(
-                        onPressed: () => _edit(
-                          'attendance',
-                          'Mark attendance for ${student['name']}',
-                          const [('date', 'Lesson date')],
-                          student: student,
+            if (!canTeach && !canRegister)
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(student['name'] as String),
+                subtitle: Text(context.tr('View published marks and attendance')),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openStudentHistory(student),
+              )
+            else
+              ExpansionTile(
+                title: Text(student['name'] as String),
+                children: [
+                  if (canTeach)
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => _edit(
+                            'attendance',
+                            'Mark attendance for ${student['name']}',
+                            const [('date', 'Lesson date')],
+                            student: student,
+                          ),
+                          child: Text(context.tr('Mark attendance')),
                         ),
-                        child: Text(context.tr('Mark attendance')),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => _edit(
-                          'marks',
-                          'Publish marks for ${student['name']}',
-                          const [
-                            ('assessment', 'Assessment'),
-                            ('score', 'Score'),
-                            ('maximum', 'Maximum score'),
-                          ],
-                          student: student,
+                        OutlinedButton(
+                          onPressed: () => _edit(
+                            'marks',
+                            'Publish marks for ${student['name']}',
+                            const [
+                              ('assessment', 'Assessment'),
+                              ('score', 'Score'),
+                              ('maximum', 'Maximum score'),
+                            ],
+                            student: student,
+                          ),
+                          child: Text(context.tr('Publish marks')),
                         ),
-                        child: Text(context.tr('Publish marks')),
-                      ),
-                    ],
-                  ),
-                if (student['canViewHistory'] == true)
-                  TextButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => _StudentHistoryScreen(
-                          classId: widget.classId,
-                          studentId: student['id'] as String,
-                          name: student['name'] as String,
-                        ),
-                      ),
+                      ],
                     ),
-                    child: Text(context.tr('View attendance and marks')),
-                  ),
-              ],
-            ),
+                  if (student['canViewHistory'] == true)
+                    TextButton(
+                      onPressed: () => _openStudentHistory(student),
+                      child: Text(context.tr('View attendance and marks')),
+                    ),
+                ],
+              ),
         ],
         ListTile(title: Text(context.tr('Syllabus and announcements'))),
         if (publications.isEmpty && syllabus == null)

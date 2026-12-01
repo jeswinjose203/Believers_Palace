@@ -64,7 +64,12 @@ class _EnrollFormScreenState extends ConsumerState<EnrollFormScreen> {
     try {
       await ref.read(catechismApiProvider).createEnrollment(cls.id, {
         'studentName': _name.text.trim(),
-        'dateOfBirth': _dob!.toIso8601String().split('T').first,
+        // The API decodes this into time.Time, so send RFC3339. Keep the
+        // calendar date selected by the parent instead of applying a timezone
+        // conversion that could move it to the previous day.
+        'dateOfBirth': '${_dob!.year.toString().padLeft(4, '0')}-'
+            '${_dob!.month.toString().padLeft(2, '0')}-'
+            '${_dob!.day.toString().padLeft(2, '0')}T00:00:00Z',
         if (_notes.text.isNotEmpty) 'notes': _notes.text.trim(),
       });
       if (mounted) Navigator.of(context).pop(true);
