@@ -141,9 +141,8 @@ void main() {
     expect(find.text('Outline'), findsOneWidget);
     expect(find.text('Register student'), findsNothing);
     expect(find.text('Publish marks'), findsNothing);
+    expect(find.text('View published marks and attendance'), findsOneWidget);
     await tester.tap(find.text('Student'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('View attendance and marks'));
     await tester.pumpAndSettle();
     expect(find.text('Term exam'), findsOneWidget);
     expect(find.text('8 / 10'), findsOneWidget);
