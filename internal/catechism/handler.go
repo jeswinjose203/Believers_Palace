@@ -50,7 +50,7 @@ func (h *Handler) listTeacherCandidates(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	classID := r.URL.Query().Get("classId")
-	rows, err := h.svc.repo.pool.Query(r.Context(), `SELECT u.id,u.name,u.email,EXISTS(SELECT 1 FROM catechism_teachers t JOIN catechism_classes c ON c.id=t.class_id WHERE t.user_id=u.id AND c.church_id=$1 AND ($2='' OR c.id::text=$2)) OR EXISTS(SELECT 1 FROM catechism_classes c WHERE c.teacher_user_id=u.id AND c.church_id=$1 AND ($2='' OR c.id::text=$2)) FROM users u WHERE u.church_id=$1 AND u.role='user' ORDER BY u.name,u.id`, churchID, classID)
+	rows, err := h.svc.repo.pool.Query(r.Context(), `SELECT u.id,u.name,u.email,EXISTS(SELECT 1 FROM catechism_teachers t JOIN catechism_classes c ON c.id=t.class_id WHERE t.user_id=u.id AND c.church_id=$1 AND ($2='' OR c.id::text=$2)) OR EXISTS(SELECT 1 FROM catechism_classes c WHERE c.teacher_user_id=u.id AND c.church_id=$1 AND ($2='' OR c.id::text=$2)) FROM users u WHERE u.church_id=$1 AND (u.role='user' OR (u.role='church_admin' AND u.id=$3)) ORDER BY u.name,u.id`, churchID, classID, id.UserID)
 	if err != nil { h.writeError(w, err); return }; defer rows.Close()
 	items := []map[string]any{}
 	for rows.Next() { var id,name,email string; var assigned bool; if err:=rows.Scan(&id,&name,&email,&assigned); err!=nil { h.writeError(w,err); return }; items=append(items,map[string]any{"id":id,"name":name,"email":email,"assigned":assigned}) }
@@ -77,7 +77,7 @@ func (h *Handler) assignTeacher(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		var tag pgconn.CommandTag
-		tag, err = h.svc.repo.pool.Exec(r.Context(), `INSERT INTO catechism_teachers(class_id,user_id) SELECT c.id,u.id FROM catechism_classes c JOIN users u ON u.id=$2 AND u.church_id=c.church_id AND u.role='user' WHERE c.id=$1 AND c.church_id=$3 ON CONFLICT DO NOTHING`, in.ClassID, in.UserID, churchID)
+		tag, err = h.svc.repo.pool.Exec(r.Context(), `INSERT INTO catechism_teachers(class_id,user_id) SELECT c.id,u.id FROM catechism_classes c JOIN users u ON u.id=$2 AND u.church_id=c.church_id AND (u.role='user' OR (u.role='church_admin' AND u.id=$4)) WHERE c.id=$1 AND c.church_id=$3 ON CONFLICT DO NOTHING`, in.ClassID, in.UserID, churchID, id.UserID)
 		affected = tag.RowsAffected()
 	}
 	if err!=nil { h.writeError(w,err); return }; if affected==0 && !in.Remove { h.writeError(w,ErrNotFound); return }; httpx.JSON(w,http.StatusOK,map[string]bool{"saved":true})
