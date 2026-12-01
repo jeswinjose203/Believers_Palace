@@ -94,36 +94,28 @@ func (r *Repository) StorePasswordResetToken(ctx context.Context, userID, tokenH
 	return nil
 }
 
-// ConsumePasswordResetToken validates a reset token by its hash and atomically
-// marks it used. It returns the owning user ID on success. A token that is
-// unknown, expired, or already used yields ErrTokenInvalid.
-func (r *Repository) ConsumePasswordResetToken(ctx context.Context, tokenHash string) (userID string, err error) {
+// resetPassword consumes the grant and updates the account in a single statement.
+func (r *Repository) resetPassword(ctx context.Context, tokenHash, passwordHash string) error {
 	const q = `
-		UPDATE password_reset_tokens
-		SET used_at = now()
-		WHERE token_hash = $1
-		  AND used_at IS NULL
-		  AND expires_at > now()
-		RETURNING user_id`
-	err = r.pool.QueryRow(ctx, q, tokenHash).Scan(&userID)
+		WITH consumed AS (
+			UPDATE password_reset_tokens SET used_at = now()
+			WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+			RETURNING user_id
+		), updated AS (
+			UPDATE users SET password_hash = $2, updated_at = now()
+			WHERE id IN (SELECT user_id FROM consumed)
+			RETURNING id
+		), revoked AS (
+			UPDATE refresh_tokens SET revoked_at = now()
+			WHERE user_id IN (SELECT id FROM updated) AND revoked_at IS NULL
+		), removed_devices AS (
+			DELETE FROM chat_push_devices WHERE user_id IN (SELECT id FROM updated)
+		)
+		SELECT id FROM updated`
+	var userID string
+	err := r.pool.QueryRow(ctx, q, tokenHash, passwordHash).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrTokenInvalid
+		return ErrTokenInvalid
 	}
-	if err != nil {
-		return "", fmt.Errorf("consume password reset token: %w", err)
-	}
-	return userID, nil
-}
-
-// UpdatePassword sets a user's password hash.
-func (r *Repository) UpdatePassword(ctx context.Context, userID, passwordHash string) error {
-	const q = `UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2`
-	tag, err := r.pool.Exec(ctx, q, passwordHash, userID)
-	if err != nil {
-		return fmt.Errorf("update password: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return err
 }

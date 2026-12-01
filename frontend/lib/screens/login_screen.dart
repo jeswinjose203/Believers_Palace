@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/app_locale.dart';
 import '../core/auth_provider.dart';
-import 'forgot_password_screen.dart';
 import 'signup_screen.dart';
 import '../widgets/user_error.dart';
 
@@ -56,7 +55,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   void _forgotPassword() {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
+      MaterialPageRoute(
+        builder: (_) => const SignupScreen(recoveringPassword: true),
+      ),
     );
   }
 

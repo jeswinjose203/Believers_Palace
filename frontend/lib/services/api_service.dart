@@ -159,6 +159,25 @@ class ApiService {
  
   Future<void> forgotPassword(String email) =>
       _client.postVoid('/auth/forgot-password', body: {'email': email});
+
+  Future<void> startPhoneRecovery(String email, String phone) =>
+      _client.postVoid('/auth/password-recovery/phone',
+          body: {'email': email, 'phone': phone});
+
+  Future<String> verifyPhoneRecovery(
+    String email,
+    String phone,
+    String firebaseIdToken,
+  ) =>
+      _client.post(
+        '/auth/password-recovery/phone/verify',
+        (json) => json['token'] as String,
+        body: {
+          'email': email,
+          'phone': phone,
+          'firebaseIdToken': firebaseIdToken,
+        },
+      );
  
   Future<void> resetPassword(String token, String newPassword) =>
       _client.postVoid('/auth/reset-password',
