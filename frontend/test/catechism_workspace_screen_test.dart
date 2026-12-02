@@ -211,6 +211,22 @@ void main() {
         'teachers': [],
         'publications': [],
         'syllabus': {'kind': 'syllabus', 'title': 'Outline', 'body': 'Topics'},
+        'materials': [
+          {
+            'id': 'note-1',
+            'kind': 'note',
+            'title': 'Teacher notes',
+            'description': 'Lesson handout',
+            'fileName': 'notes.pdf',
+          },
+          {
+            'id': 'video-1',
+            'kind': 'video',
+            'title': 'Lesson video',
+            'description': 'Watch this lesson',
+            'externalUrl': 'https://example.test/lesson',
+          },
+        ],
       });
     });
 
@@ -220,6 +236,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(paths, contains('/api/catechism-classes/class/sessions'));
     expect(find.text('Outline'), findsOneWidget);
+    expect(find.text('Topics'), findsOneWidget);
+    expect(find.text('Teacher notes'), findsOneWidget);
+    expect(find.text('Lesson video'), findsOneWidget);
+    expect(find.text('Class materials'), findsOneWidget);
     expect(find.text('Register student'), findsNothing);
     expect(find.text('Publish marks'), findsNothing);
     expect(find.text('View published marks and attendance'), findsOneWidget);
