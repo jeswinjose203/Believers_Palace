@@ -26,7 +26,7 @@ Widget _app(Widget screen, MockClient client) => ProviderScope(
     );
 
 void main() {
-  testWidgets('teacher sign-in uses the dedicated endpoint and saves the mode',
+  testWidgets('login does not show a separate catechism teacher sign-in mode',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final paths = <String>[];
@@ -60,17 +60,15 @@ void main() {
     await tester.enterText(
         find.byType(TextField).at(0), 'teacher@example.test');
     await tester.enterText(find.byType(TextField).at(1), 'teacher-password');
-    final teacherMode = find.text('Catechism teacher sign-in');
-    await tester.ensureVisible(teacherMode);
-    await tester.tap(teacherMode);
+    expect(find.text('Catechism teacher sign-in'), findsNothing);
     final login = find.text('Login');
     await tester.ensureVisible(login);
     await tester.tap(login);
     await tester.pumpAndSettle();
-    expect(paths.single, endsWith('/auth/teacher-login'));
-    expect(scope.read(authProvider).teacherMode, true);
+    expect(paths.single, endsWith('/auth/login'));
+    expect(scope.read(authProvider).teacherMode, false);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('teacherMode'), true);
+    expect(prefs.getBool('teacherMode'), isNot(true));
   });
   testWidgets('teacher assignments page through lookahead results',
       (tester) async {
