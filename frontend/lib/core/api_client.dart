@@ -267,6 +267,7 @@ class ApiClient {
   /// generic binary type; the server also accepts the filename extension.
   MediaType? _imageMediaType(String fileName) {
     final lower = fileName.toLowerCase();
+    if (lower.endsWith('.pdf')) return MediaType('application', 'pdf');
     if (lower.endsWith('.png')) return MediaType('image', 'png');
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
       return MediaType('image', 'jpeg');

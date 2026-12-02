@@ -196,6 +196,7 @@ class CatechismWorkspaceScreen extends ConsumerStatefulWidget {
 class _CatechismWorkspaceScreenState
     extends ConsumerState<CatechismWorkspaceScreen> {
   late Future<_Row> _workspace;
+  late Future<List<_Row>> _lessons;
   int _page = 1;
 
   @override
@@ -207,6 +208,15 @@ class _CatechismWorkspaceScreenState
   void _load() {
     _workspace =
         ref.read(catechismApiProvider).workspace(widget.classId, _page);
+    _lessons = ref.read(catechismApiProvider).listSessions(widget.classId, limit: 100)
+        .then((response) => response.data.map((lesson) => <String, dynamic>{
+          'title': lesson.title,
+          'topic': lesson.topic,
+          'sessionDate': lesson.sessionDate.toIso8601String().split('T').first,
+          'startTime': lesson.startTime,
+          'endTime': lesson.endTime,
+          'notes': lesson.notes,
+        }).toList());
   }
 
   Future<void> _addNote() async {
@@ -253,6 +263,30 @@ class _CatechismWorkspaceScreenState
             widget.classId,
             values['name'] as String,
             int.tryParse(values['maximum'] as String) ?? 0),
+      ),
+    );
+    if (result == true && mounted) setState(_load);
+  }
+
+  Future<void> _publishSyllabus(_Row? current) async {
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _SyllabusComposer(
+        initial: current ?? const {},
+        onPublish: (title, body, file) async {
+          await ref.read(catechismApiProvider).saveWorkspace(
+              widget.classId, 'syllabus', {'title': title, 'body': body});
+          if (file != null) {
+            final bytes = file.bytes;
+            if (bytes == null) throw StateError('Could not read the selected PDF');
+            await ref.read(catechismApiProvider).uploadNote(widget.classId,
+                bytes: bytes,
+                fileName: file.name,
+                title: '$title — syllabus PDF',
+                description: 'PDF attachment for the class syllabus');
+          }
+        },
       ),
     );
     if (result == true && mounted) setState(_load);
@@ -425,12 +459,7 @@ class _CatechismWorkspaceScreenState
                 label: Text(context.tr('Create test')),
               ),
               OutlinedButton(
-                onPressed: () => _edit(
-                  'syllabus',
-                  'Publish syllabus',
-                  const [('title', 'Title'), ('body', 'Syllabus')],
-                  initial: syllabus ?? const {},
-                ),
+                onPressed: () => _publishSyllabus(syllabus),
                 child: Text(syllabus == null
                     ? context.tr('Publish syllabus')
                     : context.tr('Update syllabus')),
@@ -566,6 +595,34 @@ class _CatechismWorkspaceScreenState
               subtitle: Text(publication['body'] as String),
             ),
           ),
+        ListTile(title: Text(context.tr('Lessons'))),
+        FutureBuilder<List<_Row>>(
+          future: _lessons,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return ListTile(subtitle: Text(userErrorMessage(snapshot.error)));
+            }
+            if (!snapshot.hasData) {
+              return const ListTile(leading: CircularProgressIndicator());
+            }
+            if (snapshot.data!.isEmpty) {
+              return ListTile(subtitle: Text(context.tr('No lessons scheduled yet.')));
+            }
+            return Column(children: [
+              for (final lesson in snapshot.data!)
+                ListTile(
+                  leading: const Icon(Icons.event_note_outlined),
+                  title: Text(lesson['title'] as String? ?? ''),
+                  subtitle: Text([
+                    lesson['sessionDate'] as String? ?? '',
+                    '${lesson['startTime'] ?? ''} – ${lesson['endTime'] ?? ''}',
+                    if ((lesson['topic'] as String? ?? '').isNotEmpty) lesson['topic'] as String,
+                    if ((lesson['notes'] as String? ?? '').isNotEmpty) lesson['notes'] as String,
+                  ].where((line) => line.isNotEmpty).join('\n')),
+                ),
+            ]);
+          },
+        ),
         ListTile(
           title: Text(context.tr('Class materials')),
           trailing: IconButton(
@@ -651,6 +708,69 @@ class _CatechismWorkspaceScreenState
       ],
     );
   }
+}
+
+class _SyllabusComposer extends StatefulWidget {
+  const _SyllabusComposer({required this.initial, required this.onPublish});
+  final _Row initial;
+  final Future<void> Function(String title, String body, PlatformFile? file) onPublish;
+
+  @override
+  State<_SyllabusComposer> createState() => _SyllabusComposerState();
+}
+
+class _SyllabusComposerState extends State<_SyllabusComposer> {
+  late final _title = TextEditingController(text: widget.initial['title'] as String? ?? '');
+  late final _body = TextEditingController(text: widget.initial['body'] as String? ?? '');
+  PlatformFile? _file;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickPdf() async {
+    final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom, allowedExtensions: const ['pdf'], withData: true);
+    if (result != null && mounted) setState(() => _file = result.files.single);
+  }
+
+  Future<void> _save() async {
+    if (_title.text.trim().isEmpty || _body.text.trim().isEmpty) {
+      setState(() => _error = 'Enter a title and syllabus.');
+      return;
+    }
+    setState(() { _saving = true; _error = null; });
+    try {
+      await widget.onPublish(_title.text.trim(), _body.text.trim(), _file);
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) setState(() { _saving = false; _error = _errorMessage(error); });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: Text(context.tr('Publish syllabus')),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: _title, decoration: InputDecoration(labelText: context.tr('Title'))),
+        TextField(controller: _body, minLines: 4, maxLines: 8, decoration: InputDecoration(labelText: context.tr('Syllabus'))),
+        ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.picture_as_pdf_outlined),
+          title: Text(_file?.name ?? context.tr('Attach syllabus PDF (optional)')), onTap: _saving ? null : _pickPdf),
+        if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ])),
+      actions: [
+        TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: Text(context.tr('Cancel'))),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? context.tr('Saving...') : context.tr('Publish'))),
+      ],
+    ),
+  );
 }
 
 class _NoteComposer extends StatefulWidget {
