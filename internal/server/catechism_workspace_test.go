@@ -96,6 +96,7 @@ func TestCatechismWorkspace(t *testing.T) {
 	outsiderToken := makeToken(outsider, auth.RoleUser, church)
 	workspace := "/api/catechism-classes/" + class + "/workspace"
 	otherWorkspace := "/api/catechism-classes/" + otherClass + "/workspace"
+	teacherClassesPath := "/api/catechism-teacher/classes"
 
 	call := func(method, path, token string, body any) *httptest.ResponseRecorder {
 		var raw []byte
@@ -131,9 +132,34 @@ func TestCatechismWorkspace(t *testing.T) {
 		}
 		return data
 	}
+	boolField := func(out map[string]json.RawMessage, key string) bool {
+		t.Helper()
+		var value bool
+		if err := json.Unmarshal(out[key], &value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
 
 	request("GET", workspace, "", nil, 401)
 	request("GET", "/api/catechism-classes/bad/workspace", adminToken, nil, 404)
+	adminClassList := rows(request("GET", "/api/churches/"+church+"/catechism-classes?limit=100", adminToken, nil, 200), "data")
+	if len(adminClassList) != 1 || adminClassList[0]["id"] != class {
+		t.Fatalf("church catechism list returned classes from another church: %v", adminClassList)
+	}
+	otherChurchClassList := rows(request("GET", "/api/churches/"+otherChurch+"/catechism-classes?limit=100", adminToken, nil, 200), "data")
+	if len(otherChurchClassList) != 1 || otherChurchClassList[0]["id"] != otherClass {
+		t.Fatalf("other church catechism list was not scoped: %v", otherChurchClassList)
+	}
+	adminTeacherList := request("GET", teacherClassesPath, adminToken, nil, 200)
+	adminClasses := rows(adminTeacherList, "classes")
+	if len(adminClasses) != 1 || adminClasses[0]["assigned"] != false || len(rows(adminTeacherList, "availableClasses")) != 0 {
+		t.Fatalf("unassigned admin teacher view: %v", adminTeacherList)
+	}
+	adminWorkspace := request("GET", workspace, adminToken, nil, 200)
+	if !boolField(adminWorkspace, "canRegister") || boolField(adminWorkspace, "canTeach") {
+		t.Fatalf("unassigned admin has incorrect workspace permissions: %v", adminWorkspace)
+	}
 	request("POST", otherWorkspace+"/students", adminToken, map[string]any{}, 403)
 	request("POST", workspace+"/teachers", guardianToken, map[string]any{}, 403)
 	if visible := rows(request("GET", workspace, outsiderToken, nil, 200), "students"); len(visible) != 0 {
@@ -153,6 +179,13 @@ func TestCatechismWorkspace(t *testing.T) {
 	request("POST", workspace+"/teachers", adminToken, map[string]any{
 		"email": "catechism-check-outsider@example.test", "substitute": true,
 	}, 200)
+	adminClasses = rows(request("GET", teacherClassesPath, adminToken, nil, 200), "classes")
+	if len(adminClasses) != 1 || adminClasses[0]["assigned"] != false {
+		t.Fatalf("assigning teachers made the church admin a teacher: %v", adminClasses)
+	}
+	if boolField(request("GET", workspace, adminToken, nil, 200), "canTeach") {
+		t.Fatal("unassigned church admin can enter the class as a teacher")
+	}
 	request("POST", login, "", map[string]string{
 		"email": "catechism-check-teacher@example.test", "password": "incorrect-password",
 	}, 401)
@@ -171,9 +204,12 @@ func TestCatechismWorkspace(t *testing.T) {
 	if err := json.Unmarshal(refreshed["accessToken"], &teacherToken); err != nil || teacherToken == "" {
 		t.Fatalf("no renewed teacher access token: %v", err)
 	}
-	assigned := rows(request("GET", "/api/catechism-teacher/classes", outsiderToken, nil, 200), "classes")
+	assigned := rows(request("GET", teacherClassesPath, outsiderToken, nil, 200), "classes")
 	if len(assigned) != 1 || assigned[0]["substitute"] != true {
 		t.Fatalf("substitute assignments: %v", assigned)
+	}
+	if assigned[0]["assigned"] != true {
+		t.Fatalf("assigned teacher did not receive class access: %v", assigned)
 	}
 	student := map[string]any{"studentName": "Registered Student", "dateOfBirth": "2014-01-01T00:00:00Z",
 		"email": "catechism-check-guardian@example.test"}

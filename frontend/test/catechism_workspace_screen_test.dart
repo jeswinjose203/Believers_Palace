@@ -4,6 +4,7 @@ import 'package:believers_palace/core/api_client.dart';
 import 'package:believers_palace/core/auth_provider.dart';
 import 'package:believers_palace/screens/login_screen.dart';
 import 'package:believers_palace/services/api_service.dart';
+import 'package:believers_palace/models/models.dart';
 import 'package:believers_palace/features/catechism/screens/catechism_workspace_screen.dart';
 import 'package:believers_palace/features/catechism/services/catechism_api.dart';
 import 'package:flutter/material.dart';
@@ -21,11 +22,27 @@ Map<String, Object?> _emptySessions() => {
       'pagination': {'page': 1, 'limit': 100, 'total': 0, 'totalPages': 0},
     };
 
-Widget _app(Widget screen, MockClient client) => ProviderScope(
+Widget _app(Widget screen, MockClient client, {String? role}) => ProviderScope(
       overrides: [
         catechismApiProvider.overrideWithValue(
           CatechismApi(ApiClient(client: client)),
         ),
+        if (role != null)
+          authProvider.overrideWith((ref) {
+            final notifier = AuthNotifier(ApiService(ApiClient(client: client)));
+            notifier.state = AuthState(
+              user: User(
+                id: 'admin',
+                name: 'Church Admin',
+                email: 'admin@example.test',
+                churchId: 'church',
+                role: role,
+                createdAt: DateTime.utc(2026),
+              ),
+              isLoading: false,
+            );
+            return notifier;
+          }),
       ],
       child: MaterialApp(home: screen),
     );
@@ -90,6 +107,7 @@ void main() {
               'name': 'Class $page-$i',
               'church': 'Parish',
               'substitute': page == '2',
+              'assigned': true,
             },
         ],
       });
@@ -106,6 +124,63 @@ void main() {
     expect(find.text('Class 2-0'), findsOneWidget);
     expect(find.textContaining('Substitute'), findsOneWidget);
     expect(pages, ['1', '2']);
+  });
+
+  testWidgets('church admin sees church classes and enters only assigned ones',
+      (tester) async {
+    final paths = <String>[];
+    final client = MockClient((request) async {
+      paths.add(request.url.path);
+      if (request.url.path.endsWith('/catechism-teacher/classes')) {
+        return _json({
+          'classes': [
+            {
+              'id': 'assigned-class',
+              'name': 'Assigned class',
+              'church': 'Parish',
+              'substitute': false,
+              'assigned': true,
+            },
+            {
+              'id': 'unassigned-class',
+              'name': 'Unassigned class',
+              'church': 'Parish',
+              'substitute': false,
+              'assigned': false,
+            },
+          ],
+          'availableClasses': [],
+        });
+      }
+      if (request.url.path.endsWith('/sessions')) {
+        return _json(_emptySessions());
+      }
+      expect(request.url.path, endsWith('/assigned-class/workspace'));
+      return _json({
+        'canRegister': true,
+        'canTeach': true,
+        'students': [],
+        'teachers': [],
+        'publications': [],
+        'syllabus': null,
+      });
+    });
+
+    await tester.pumpWidget(
+      _app(const CatechismTeacherScreen(), client, role: 'church_admin'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Unassigned class'), findsOneWidget);
+    expect(find.text('Not assigned to a teacher'), findsOneWidget);
+    expect(find.text('Request'), findsNothing);
+
+    await tester.tap(find.text('Unassigned class'));
+    await tester.pumpAndSettle();
+    expect(paths, hasLength(1));
+    await tester.tap(find.text('Assigned class'));
+    await tester.pumpAndSettle();
+    expect(paths, contains('/api/catechism-classes/assigned-class/workspace'));
+    expect(find.text('Class workspace'), findsOneWidget);
   });
 
   testWidgets(
