@@ -18,8 +18,10 @@ import (
 )
 
 type workspaceInput struct {
-	RequestID string `json:"requestId"`
-	EnrollmentRequest
+	RequestID    string     `json:"requestId"`
+	StudentName  string     `json:"studentName"`
+	DateOfBirth  *time.Time `json:"dateOfBirth"`
+	Notes        string     `json:"notes"`
 	Email        string `json:"email"`
 	Name         string `json:"name"`
 	Password     string `json:"password"`
@@ -48,14 +50,14 @@ func (h *Handler) teacherClasses(w http.ResponseWriter, r *http.Request) {
 	h.workspaceJSON(w, r, `WITH assigned AS (
 		SELECT class_id FROM catechism_teachers WHERE user_id=$1
 		UNION SELECT id FROM catechism_classes WHERE teacher_user_id=$1
-		UNION SELECT id FROM catechism_classes WHERE $5 IN ('church_admin','super_admin')
-			AND ($5='super_admin' OR church_id=NULLIF($4,'')::uuid)
 	), classes AS (
-		SELECT c.id, c.name, ch.name AS church, COALESCE(t.substitute,false) AS substitute
-		FROM assigned a JOIN catechism_classes c ON c.id=a.class_id
+		SELECT c.id, c.name, ch.name AS church, COALESCE(t.substitute,false) AS substitute,
+			(COALESCE(c.teacher_user_id=$1,false) OR t.user_id IS NOT NULL) AS assigned
+		FROM catechism_classes c
 		JOIN churches ch ON ch.id=c.church_id
 		LEFT JOIN catechism_teachers t ON t.class_id=c.id AND t.user_id=$1
 		WHERE c.church_id=NULLIF($4,'')::uuid
+			AND ($5 IN ('church_admin','super_admin') OR c.id IN (SELECT class_id FROM assigned))
 		ORDER BY ch.name, c.name, c.id LIMIT $2 OFFSET $3
 	), available AS (
 		SELECT c.id,c.name,c.level,c.status,
@@ -145,9 +147,7 @@ func (h *Handler) workspaceAccess(r *http.Request) (*Class, bool, bool, error) {
 
 const workspaceTeacher = `(COALESCE(c.teacher_user_id=$2,false) OR EXISTS (
 	SELECT 1 FROM catechism_teachers WHERE class_id=c.id AND user_id=$2
-) OR EXISTS (SELECT 1 FROM users u WHERE u.id=$2 AND (
-	u.role='super_admin' OR (u.role='church_admin' AND u.church_id=c.church_id)
-)))`
+))`
 
 const workspacePermissions = `
 	SELECT c.id, c.teacher_user_id,
@@ -305,7 +305,12 @@ func workspaceEmail(value string) (string, error) {
 }
 
 func (r *Repository) registerStudent(ctx context.Context, cls *Class, in workspaceInput) error {
-	if err := validateEnrollmentRequest(in.EnrollmentRequest, cls); err != nil {
+	enrollment := EnrollmentRequest{
+		StudentName: in.StudentName,
+		DateOfBirth: in.DateOfBirth,
+		Notes:       in.Notes,
+	}
+	if err := validateEnrollmentRequest(enrollment, cls); err != nil {
 		return err
 	}
 	email, err := workspaceEmail(in.Email)
@@ -320,7 +325,7 @@ func (r *Repository) registerStudent(ctx context.Context, cls *Class, in workspa
 	if err != nil {
 		return err
 	}
-	_, err = r.createEnrollment(ctx, cls.ID, guardianID, in.EnrollmentRequest, EnrollApproved)
+	_, err = r.createEnrollment(ctx, cls.ID, guardianID, enrollment, EnrollApproved)
 	return err
 }
 

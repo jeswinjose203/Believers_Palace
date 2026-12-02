@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/auth_provider.dart';
 import '../../../l10n/app_locale.dart';
 import '../services/catechism_api.dart';
 import '../../../widgets/user_error.dart';
@@ -104,42 +105,53 @@ class _CatechismTeacherScreenState
           builder: (data) {
             final classes = _rows(data, 'classes');
             final available = _rows(data, 'availableClasses');
+            final user = ref.watch(authProvider).user;
+            final isChurchAdmin = user?.role == 'church_admin' ||
+                user?.role == 'super_admin';
             return ListView(
               children: [
                 ListTile(
-                  title: Text(context.tr('Your assigned classes')),
+                  title: Text(context.tr(
+                      isChurchAdmin ? 'Catechism classes' : 'Your assigned classes')),
                   subtitle: classes.isEmpty
-                      ? Text(context.tr('No assigned classes'))
+                      ? Text(context.tr(isChurchAdmin
+                          ? 'No classes in this church yet.'
+                          : 'No assigned classes'))
                       : null,
                 ),
                 for (final cls in classes.take(_pageSize))
                   ListTile(
                     leading: const Icon(Icons.school_outlined),
                     title: Text(cls['name'] as String),
-                    subtitle: Text(
-                      "${cls['church']} · ${cls['substitute'] == true ? 'Substitute' : 'Teacher'}",
-                    ),
-                    trailing: Wrap(
-                      spacing: 4,
-                      children: [
-                        IconButton(
-                          tooltip: context.tr('Leave class'),
-                          icon: const Icon(Icons.logout_outlined),
-                          onPressed: () => _leaveClass(cls),
-                        ),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    ),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => CatechismWorkspaceScreen(
-                          classId: cls['id'] as String,
-                          title: cls['name'] as String,
-                        ),
-                      ),
-                    ),
+                    subtitle: Text(isChurchAdmin && cls['assigned'] != true
+                        ? context.tr('Not assigned to a teacher')
+                        : "${cls['church']} · ${cls['substitute'] == true ? 'Substitute' : 'Teacher'}"),
+                    trailing: isChurchAdmin && cls['assigned'] != true
+                        ? null
+                        : Wrap(
+                            spacing: 4,
+                            children: [
+                              if (!isChurchAdmin)
+                                IconButton(
+                                  tooltip: context.tr('Leave class'),
+                                  icon: const Icon(Icons.logout_outlined),
+                                  onPressed: () => _leaveClass(cls),
+                                ),
+                              const Icon(Icons.chevron_right),
+                            ],
+                          ),
+                    onTap: cls['assigned'] == true
+                        ? () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => CatechismWorkspaceScreen(
+                                  classId: cls['id'] as String,
+                                  title: cls['name'] as String,
+                                ),
+                              ),
+                            )
+                        : null,
                   ),
-                if (available.isNotEmpty) ...[
+                if (available.isNotEmpty && !isChurchAdmin) ...[
                   ListTile(
                     title: Text(context.tr('Request access to more classes')),
                     subtitle: Text(context
