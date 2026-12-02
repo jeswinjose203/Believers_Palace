@@ -48,6 +48,8 @@ func (h *Handler) teacherClasses(w http.ResponseWriter, r *http.Request) {
 	h.workspaceJSON(w, r, `WITH assigned AS (
 		SELECT class_id FROM catechism_teachers WHERE user_id=$1
 		UNION SELECT id FROM catechism_classes WHERE teacher_user_id=$1
+		UNION SELECT id FROM catechism_classes WHERE $5 IN ('church_admin','super_admin')
+			AND ($5='super_admin' OR church_id=NULLIF($4,'')::uuid)
 	), classes AS (
 		SELECT c.id, c.name, ch.name AS church, COALESCE(t.substitute,false) AS substitute
 		FROM assigned a JOIN catechism_classes c ON c.id=a.class_id
@@ -63,13 +65,13 @@ func (h *Handler) teacherClasses(w http.ResponseWriter, r *http.Request) {
 					WHERE q.user_id=$1 AND q.class_id=c.id AND q.status IN ('pending','rejected')
 					ORDER BY q.created_at DESC LIMIT 1),'none')
 			END AS "requestStatus"
-		FROM catechism_classes c WHERE c.church_id=NULLIF($4,'')::uuid
+		FROM catechism_classes c WHERE c.church_id=NULLIF($4,'')::uuid AND $5='user'
 		ORDER BY c.name,c.id
 	)
 	SELECT jsonb_build_object(
 		'classes',COALESCE((SELECT jsonb_agg(to_jsonb(classes) ORDER BY church,name,id) FROM classes),'[]'),
 		'availableClasses',COALESCE((SELECT jsonb_agg(to_jsonb(available) ORDER BY name,id) FROM available),'[]')
-	)`, id.UserID, p.Limit+1, p.Offset, id.ChurchID)
+	)`, id.UserID, p.Limit+1, p.Offset, id.ChurchID, string(id.Role))
 }
 
 func (h *Handler) leaveTeacherClass(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +145,9 @@ func (h *Handler) workspaceAccess(r *http.Request) (*Class, bool, bool, error) {
 
 const workspaceTeacher = `(COALESCE(c.teacher_user_id=$2,false) OR EXISTS (
 	SELECT 1 FROM catechism_teachers WHERE class_id=c.id AND user_id=$2
-))`
+) OR EXISTS (SELECT 1 FROM users u WHERE u.id=$2 AND (
+	u.role='super_admin' OR (u.role='church_admin' AND u.church_id=c.church_id)
+)))`
 
 const workspacePermissions = `
 	SELECT c.id, c.teacher_user_id,
