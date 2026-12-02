@@ -589,21 +589,14 @@ class _CatechismWorkspaceScreenState
                 ],
               ),
         ],
-        ListTile(title: Text(context.tr('Syllabus and announcements'))),
-        if (publications.isEmpty && syllabus == null)
+        ListTile(title: Text(context.tr('Announcements'))),
+        if (publications.isEmpty)
           ListTile(subtitle: Text(context.tr('No class updates available'))),
-        for (final publication in [
-          if (syllabus != null) syllabus,
-          ...publications.take(_pageSize),
-        ])
+        for (final publication in publications.take(_pageSize))
           Card(
             child: ListTile(
               title: Text(publication['title'] as String),
-              leading: Text(
-                publication['kind'] == 'syllabus'
-                    ? context.tr('Syllabus')
-                    : context.tr('Announcement'),
-              ),
+              leading: Text(context.tr('Announcement')),
               subtitle: Text(publication['body'] as String),
             ),
           ),
@@ -643,8 +636,16 @@ class _CatechismWorkspaceScreenState
             onPressed: () => setState(_load),
           ),
         ),
-        if (materials.isEmpty)
+        if (materials.isEmpty && syllabus == null)
           ListTile(subtitle: Text(context.tr('No class materials available'))),
+        if (syllabus != null)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.menu_book_outlined),
+              title: Text('${context.tr('Syllabus')}: ${syllabus['title'] ?? ''}'),
+              subtitle: Text(syllabus['body'] as String? ?? ''),
+            ),
+          ),
         for (final material in materials)
           Card(
             child: ListTile(
