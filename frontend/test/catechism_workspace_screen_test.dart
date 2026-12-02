@@ -16,6 +16,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 http.Response _json(Map<String, Object?> body, [int status = 200]) =>
     http.Response(jsonEncode(body), status);
 
+Map<String, Object?> _emptySessions() => {
+      'data': [],
+      'pagination': {'page': 1, 'limit': 100, 'total': 0, 'totalPages': 0},
+    };
+
 Widget _app(Widget screen, MockClient client) => ProviderScope(
       overrides: [
         catechismApiProvider.overrideWithValue(
@@ -109,6 +114,9 @@ void main() {
     final paths = <String>[];
     final client = MockClient((request) async {
       paths.add(request.url.path);
+      if (request.url.path.endsWith('/sessions')) {
+        return _json(_emptySessions());
+      }
       if (request.url.path.endsWith('/students/student')) {
         return _json({
           'attendance': [
@@ -135,7 +143,7 @@ void main() {
       _app(const CatechismWorkspaceScreen(classId: 'class'), client),
     );
     await tester.pumpAndSettle();
-    expect(paths, hasLength(1));
+    expect(paths, contains('/api/catechism-classes/class/sessions'));
     expect(find.text('Outline'), findsOneWidget);
     expect(find.text('Register student'), findsNothing);
     expect(find.text('Publish marks'), findsNothing);
@@ -152,6 +160,9 @@ void main() {
       (tester) async {
     final ids = <String>[];
     final client = MockClient((request) async {
+      if (request.url.path.endsWith('/sessions')) {
+        return _json(_emptySessions());
+      }
       if (request.method == 'POST') {
         expect(request.url.path, endsWith('/workspace/announcement'));
         final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -194,6 +205,9 @@ void main() {
       (tester) async {
     final writes = <(String, Map<String, dynamic>)>[];
     final client = MockClient((request) async {
+      if (request.url.path.endsWith('/sessions')) {
+        return _json(_emptySessions());
+      }
       if (request.method == 'POST') {
         writes.add((
           request.url.path,
