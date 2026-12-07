@@ -9,6 +9,7 @@ import '../core/auth_provider.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../widgets/image_picker_field.dart';
+import '../widgets/promise_box.dart';
 import 'church_bookings_screen.dart';
 import 'churches_screen.dart';
 import 'event_chat_screen.dart';
@@ -161,6 +162,9 @@ class _ChurchDetailScreenState extends ConsumerState<ChurchDetailScreen>
         !(user?.role == 'church_admin' && user?.churchId == widget.church.id);
 
     return Scaffold(
+      floatingActionButton: widget.isHome && user != null
+          ? PromiseBoxButton(userId: user.id)
+          : null,
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
