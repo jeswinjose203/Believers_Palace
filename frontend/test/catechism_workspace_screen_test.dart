@@ -180,19 +180,24 @@ void main() {
     await tester.tap(find.text('Assigned class'));
     await tester.pumpAndSettle();
     expect(paths, contains('/api/catechism-classes/assigned-class/workspace'));
-    expect(find.text('Class workspace'), findsOneWidget);
+    expect(
+      find.widgetWithText(AppBar, 'Assigned class'),
+      findsOneWidget,
+    );
+    expect(find.text('Register student'), findsOneWidget);
   });
 
   testWidgets(
       'guardian history loads on demand and displays marks and attendance',
       (tester) async {
+    const historyPath = '/api/catechism-classes/class/workspace/students/student';
     final paths = <String>[];
     final client = MockClient((request) async {
       paths.add(request.url.path);
       if (request.url.path.endsWith('/sessions')) {
         return _json(_emptySessions());
       }
-      if (request.url.path.endsWith('/students/student')) {
+      if (request.url.path == historyPath) {
         return _json({
           'attendance': [
             {'lesson_date': '2026-11-22', 'status': 'present'},
@@ -235,20 +240,27 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(paths, contains('/api/catechism-classes/class/sessions'));
-    expect(find.text('Outline'), findsOneWidget);
-    expect(find.text('Topics'), findsOneWidget);
-    expect(find.text('Teacher notes'), findsOneWidget);
-    expect(find.text('Lesson video'), findsOneWidget);
-    expect(find.text('Class materials'), findsOneWidget);
     expect(find.text('Register student'), findsNothing);
     expect(find.text('Publish marks'), findsNothing);
     expect(find.text('View published marks and attendance'), findsOneWidget);
-    await tester.tap(find.text('Student'));
+    final scrollable = find.byType(Scrollable);
+    await tester.scrollUntilVisible(find.text('Class materials'), 160,
+        scrollable: scrollable);
+    expect(find.text('Syllabus: Outline'), findsOneWidget);
+    expect(find.text('Topics'), findsOneWidget);
+    expect(find.text('Teacher notes'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Lesson video'), 160,
+        scrollable: scrollable);
+    expect(find.text('Lesson video'), findsOneWidget);
+    expect(paths, isNot(contains(historyPath)));
+    final student = find.text('Student');
+    await tester.scrollUntilVisible(student, -160, scrollable: scrollable);
+    await tester.tap(student);
     await tester.pumpAndSettle();
     expect(find.text('Term exam'), findsOneWidget);
     expect(find.text('8 / 10'), findsOneWidget);
     expect(find.text('present'), findsOneWidget);
-    expect(paths.last, endsWith('/workspace/students/student'));
+    expect(paths.last, historyPath);
   });
 
   testWidgets('announcement retries reuse the same publication request ID',
