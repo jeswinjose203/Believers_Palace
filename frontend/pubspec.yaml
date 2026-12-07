@@ -40,6 +40,9 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/bible/eng-web.json
+    - assets/bible/mal.json
+    - assets/prayers/
     - assets/images/logo.png
     - assets/images/app_icon.png
 

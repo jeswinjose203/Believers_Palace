@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Promise Box · Believers Palace</title>
+  <style>
+    :root { font: 16px/1.5 system-ui, sans-serif; color: #252341; background: #f8f6fc; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 840px; margin: auto; padding: 28px clamp(20px, 5vw, 56px) 48px; }
+    header { font-weight: 750; color: #51417e; border-bottom: 1px solid #e6dff0; padding-bottom: 20px; }
+    h1, h2, blockquote { font-family: Georgia, serif; font-weight: 500; }
+    h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 22px 0 16px; }
+    button { font: inherit; cursor: pointer; }
+    button:focus-visible { outline: 3px solid #7f55d4; outline-offset: 4px; }
+    .feature {
+      width: 100%; min-height: 162px; display: flex; align-items: center; gap: clamp(12px, 4vw, 28px);
+      padding: clamp(16px, 4vw, 28px); text-align: left; color: #292044;
+      border: 1px solid #ddd1f1; border-radius: 24px; background: linear-gradient(115deg, #f0e8ff, #fdf5ec);
+    }
+    .orb {
+      display: grid; place-items: center; flex: 0 0 auto; width: clamp(66px, 15vw, 100px); aspect-ratio: 1;
+      border: 1px solid #d8beff; border-radius: 50%; color: #fff; font-size: 2rem;
+      background: radial-gradient(circle at 33% 23%, #fff3fe 0%, #c19be9 24%, #7950ba 58%, #3c246c 100%);
+      box-shadow: inset 0 -5px 15px #33215b77, 0 8px 20px #7954ae55;
+      transition: transform .22s ease;
+    }
+    .feature:hover .orb { transform: translateY(-4px) rotate(-7deg); }
+    .feature strong { display: block; font: 500 clamp(1.35rem, 4vw, 1.85rem) Georgia, serif; }
+    .feature small { display: block; color: #564b6d; margin-top: 6px; }
+    .arrow { margin-left: auto; font-size: 1.45rem; }
+    dialog {
+      width: min(520px, calc(100% - 28px)); max-height: calc(100dvh - 28px); color: inherit;
+      border: 1px solid #e1d8ed; border-radius: 24px; padding: clamp(18px, 5vw, 30px);
+      background: #fffdf9; box-shadow: 0 22px 80px #28174644;
+    }
+    dialog[open] { animation: reveal .22s ease-out; }
+    dialog::backdrop { background: #21153680; }
+    @keyframes reveal { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+    .heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    h2 { margin: 0; font-size: 1.9rem; }
+    .close { min-width: 44px; font-size: 1.35rem; }
+    .controls, .themes { display: flex; flex-wrap: wrap; gap: 8px; }
+    .themes { margin-top: 16px; }
+    .chip, .action, .close {
+      min-height: 42px; padding: 6px 12px; border: 1px solid #e1d8ec; border-radius: 100px;
+      color: #4c3676; background: #fff;
+    }
+    .chip[aria-pressed="true"], .primary { background: #56368d; color: #fff; border-color: #56368d; }
+    .action:disabled { opacity: .55; cursor: default; }
+    figure { margin: 18px 0; padding: 22px; border-radius: 16px; background: #f7f1fe; }
+    blockquote { margin: 0 0 12px; font-size: clamp(1.25rem, 4vw, 1.6rem); }
+    figcaption, #status { color: #5c4c72; font-size: .9rem; }
+    #status { margin: 10px 0 0; min-height: 1.35em; }
+    details { margin-top: 12px; }
+    summary { cursor: pointer; width: fit-content; color: #4c3676; font-weight: 650; }
+    #saved-list { padding-left: 22px; }
+    #saved-list li + li { margin-top: 8px; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>Believers Palace</header>
+    <h1>Home</h1>
+    <button type="button" class="feature" id="open-box" aria-haspopup="dialog">
+      <span class="orb" aria-hidden="true">✦</span>
+      <span><strong>Promise Box</strong><small>Open for a verse from Scripture</small></span>
+      <span class="arrow" aria-hidden="true">→</span>
+    </button>
+  </main>
+
+  <dialog id="promise-box" aria-labelledby="box-title">
+    <div class="heading">
+      <h2 id="box-title">Promise Box</h2>
+      <form method="dialog"><button class="close" aria-label="Close Promise Box" autofocus>×</button></form>
+    </div>
+    <div class="themes" role="group" aria-label="Choose a theme">
+      <button type="button" class="chip" data-theme="Today" aria-pressed="true">Today</button>
+      <button type="button" class="chip" data-theme="Hope" aria-pressed="false">Hope</button>
+      <button type="button" class="chip" data-theme="Peace" aria-pressed="false">Peace</button>
+      <button type="button" class="chip" data-theme="Strength" aria-pressed="false">Strength</button>
+    </div>
+    <figure aria-live="polite" aria-atomic="true">
+      <blockquote id="verse"></blockquote>
+      <figcaption id="reference"></figcaption>
+    </figure>
+    <div class="controls">
+      <button type="button" class="action primary" id="draw">Draw again</button>
+      <button type="button" class="action" id="save">Save</button>
+      <button type="button" class="action" id="share">Share</button>
+    </div>
+    <p id="status" role="status"></p>
+    <details>
+      <summary id="saved-heading">Saved verses (0)</summary>
+      <ul id="saved-list"></ul>
+    </details>
+  </dialog>
+
+  <script>
+    // Sample World English Bible passages for the offline prototype.
+    const verses = [
+      { reference: 'Psalm 62:5', theme: 'Hope', text: 'My soul, wait in silence for God alone, for my expectation is from him.' },
+      { reference: 'Psalm 130:5', theme: 'Hope', text: 'I wait for Yahweh. My soul waits. I hope in his word.' },
+      { reference: 'Psalm 4:8', theme: 'Peace', text: 'In peace I will both lay myself down and sleep, for you, Yahweh alone, make me live in safety.' },
+      { reference: 'Psalm 29:11', theme: 'Peace', text: 'Yahweh will give strength to his people. Yahweh will bless his people with peace.' },
+      { reference: 'Philippians 4:13', theme: 'Strength', text: 'I can do all things through Christ, who strengthens me.' },
+      { reference: 'Psalm 46:1', theme: 'Strength', text: 'God is our refuge and strength, a very present help in trouble.' }
+    ];
+    const box = document.querySelector('#promise-box');
+    const status = document.querySelector('#status');
+    const saveButton = document.querySelector('#save');
+    const chips = [...document.querySelectorAll('[data-theme]')];
+    const storageKey = 'believers-palace.promise-box.demo.saved';
+    let saved = [];
+    let theme = 'Today';
+    let current;
+
+    try {
+      const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      if (Array.isArray(stored)) saved = stored.filter(reference => verses.some(verse => verse.reference === reference));
+    } catch {
+      // The demo still works for the current session if storage is unavailable.
+    }
+
+    function dailyVerse() {
+      const today = new Date();
+      const day = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 86400000;
+      return verses[day % verses.length];
+    }
+
+    function drawVerse() {
+      const choices = verses.filter(verse => (theme === 'Today' || verse.theme === theme) && verse !== current);
+      showVerse(choices[Math.floor(Math.random() * choices.length)]);
+    }
+
+    function showVerse(verse) {
+      current = verse;
+      document.querySelector('#verse').textContent = verse.text;
+      document.querySelector('#reference').textContent = verse.reference + ' · WEB';
+      status.textContent = '';
+      updateSaved();
+    }
+
+    function selectTheme(nextTheme) {
+      theme = nextTheme;
+      chips.forEach(chip => chip.setAttribute('aria-pressed', chip.dataset.theme === theme));
+      if (theme === 'Today') showVerse(dailyVerse());
+      else drawVerse();
+    }
+
+    function updateSaved() {
+      const isSaved = saved.includes(current.reference);
+      saveButton.textContent = isSaved ? 'Saved' : 'Save';
+      saveButton.disabled = isSaved;
+      document.querySelector('#saved-heading').textContent = 'Saved verses (' + saved.length + ')';
+      const list = document.querySelector('#saved-list');
+      list.replaceChildren(...saved.map(reference => {
+        const verse = verses.find(verse => verse.reference === reference);
+        const item = document.createElement('li');
+        item.textContent = verse.reference + ' · WEB — ' + verse.text;
+        return item;
+      }));
+    }
+
+    document.querySelector('#open-box').addEventListener('click', () => {
+      selectTheme('Today');
+      box.showModal();
+    });
+    chips.forEach(chip => chip.addEventListener('click', () => selectTheme(chip.dataset.theme)));
+    document.querySelector('#draw').addEventListener('click', drawVerse);
+    saveButton.addEventListener('click', () => {
+      saved.push(current.reference);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(saved));
+        status.textContent = 'Verse saved.';
+      } catch {
+        status.textContent = 'Verse saved for this session.';
+      }
+      updateSaved();
+    });
+    document.querySelector('#share').addEventListener('click', async () => {
+      const text = current.text + ' — ' + current.reference + ' (WEB)';
+      if (navigator.share) {
+        try {
+          await navigator.share({ text });
+          return;
+        } catch (error) {
+          if (error.name === 'AbortError') return;
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        status.textContent = 'Verse copied to clipboard.';
+      } catch {
+        window.prompt('Copy this verse to share it.', text);
+      }
+    });
+  </script>
+</body>
+</html>
